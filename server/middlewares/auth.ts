@@ -7,6 +7,20 @@ import { db } from '../db';
 import { getSystemBannerConfig } from '../services/settings';
 import type { AuthedRequest } from '../types';
 
+const USER_CACHE_TTL_MS = 20_000;
+const userCache = new Map<number, { row: any; loadedAt: number }>();
+
+/**
+ * Invalidates cached auth record immediately upon user deactivation, role change, profile update, or session revocation.
+ */
+export function invalidateUserCache(userId?: number) {
+  if (userId === undefined) {
+    userCache.clear();
+  } else {
+    userCache.delete(Number(userId));
+  }
+}
+
 export function signAuthToken(user: Pick<AuthUser, 'id' | 'email' | 'role' | 'token_version'>): string {
   return jwt.sign(
     { id: user.id, email: user.email, role: user.role, tv: user.token_version ?? 1 },
@@ -26,14 +40,24 @@ export async function authenticateToken(req: AuthedRequest, res: Response, next:
 
   try {
     const decoded = jwt.verify(token, JWT_SECRET) as { id: number; email: string; role: UserRole; tv?: number };
-    const row = (
-      await db.execute({
-        sql: `SELECT id, email, name, picture, role, is_supervisor, scientist_id, phd_student_id, active, token_version, expires_at,
-                     job_title, department, phone, secondary_email, signature_text
-              FROM users WHERE id = ?`,
-        args: [decoded.id],
-      })
-    ).rows[0] as any;
+    const uid = Number(decoded.id);
+    const cached = userCache.get(uid);
+    let row: any;
+    if (cached && Date.now() - cached.loadedAt < USER_CACHE_TTL_MS) {
+      row = cached.row;
+    } else {
+      row = (
+        await db.execute({
+          sql: `SELECT id, email, name, picture, role, is_supervisor, scientist_id, phd_student_id, active, token_version, expires_at,
+                       job_title, department, phone, secondary_email, signature_text
+                FROM users WHERE id = ?`,
+          args: [uid],
+        })
+      ).rows[0] as any;
+      if (row) {
+        userCache.set(uid, { row, loadedAt: Date.now() });
+      }
+    }
 
     if (!row || Number(row.active) === 0) {
       return res.status(401).json({ error: 'Tài khoản không tồn tại hoặc đã bị vô hiệu hóa.' });

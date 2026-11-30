@@ -1,9 +1,13 @@
 import { createApp } from './app';
+import { ALLOW_DEV_LOGIN, DEFAULT_JWT_SECRET, JWT_SECRET } from './config';
 import { initDb } from './db/initDb';
 import { seedDemoDataIfEmpty } from './db/seedData';
 import { getActiveEmailProvider, sendQueuedNotificationBatch } from './services/email';
 
 export async function startServer() {
+  if (process.env.NODE_ENV === 'production' && !ALLOW_DEV_LOGIN && (JWT_SECRET === DEFAULT_JWT_SECRET || JWT_SECRET.length < 24)) {
+    throw new Error('Cấu hình bảo mật không hợp lệ: cần thiết lập JWT_SECRET ngẫu nhiên (>= 24 ký tự) trên môi trường production.');
+  }
   await initDb();
   const shouldSeed = process.env.SEED_DEMO ? process.env.SEED_DEMO === 'true' : process.env.NODE_ENV !== 'production';
   if (shouldSeed) {

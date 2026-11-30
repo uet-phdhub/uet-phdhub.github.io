@@ -1,9 +1,10 @@
 import { Command } from 'cmdk';
 import { Bell, FileSpreadsheet, GraduationCap, LayoutDashboard, Search, Settings, UserCircle, Users } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { matchesVietnameseQuery } from '../../shared/text';
 import type { AuthUser } from '../../shared/types';
-import { apiFetch } from '../shared/api';
+import { apiFetch, getCachedApi } from '../shared/api';
 
 export function CommandPalette({
   open,
@@ -16,8 +17,11 @@ export function CommandPalette({
 }) {
   const navigate = useNavigate();
   const isStaff = user.role === 'admin' || user.role === 'staff';
-  const [phds, setPhds] = useState<any[]>([]);
-  const [scientists, setScientists] = useState<any[]>([]);
+  const [query, setQuery] = useState('');
+  const [phds, setPhds] = useState<any[]>(() => getCachedApi<{ items: any[] }>('/api/phd-students')?.items || []);
+  const [scientists, setScientists] = useState<any[]>(
+    () => getCachedApi<{ items: any[] }>('/api/scientists?listType=all')?.items || []
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -31,16 +35,80 @@ export function CommandPalette({
   }, [open, onOpenChange]);
 
   useEffect(() => {
-    if (!open) return;
-    apiFetch<{ items: any[] }>('/api/phd-students')
+    if (!open) {
+      setQuery('');
+      return;
+    }
+    const controller = new AbortController();
+    const cachedPhds = getCachedApi<{ items: any[] }>('/api/phd-students');
+    if (cachedPhds?.items) setPhds(cachedPhds.items);
+    apiFetch<{ items: any[] }>('/api/phd-students', { signal: controller.signal })
       .then((d) => setPhds(d.items || []))
       .catch(() => {});
+
     if (isStaff) {
-      apiFetch<{ items: any[] }>('/api/scientists?listType=all')
+      const cachedScis = getCachedApi<{ items: any[] }>('/api/scientists?listType=all');
+      if (cachedScis?.items) setScientists(cachedScis.items);
+      apiFetch<{ items: any[] }>('/api/scientists?listType=all', { signal: controller.signal })
         .then((d) => setScientists(d.items || []))
         .catch(() => {});
     }
+    return () => controller.abort();
   }, [open, isStaff]);
+
+  const navShortcuts = useMemo(() => {
+    const list: Array<{ to: string; label: string; keywords: string; icon: 'dash' | 'ncs' | 'sci' | 'excel' | 'profile' | 'me' | 'sup' | 'notif' | 'settings' }> = [];
+    if (isStaff) {
+      list.push(
+        { to: '/', label: 'Tổng quan Phòng CTSV', keywords: 'tong quan dashboard', icon: 'dash' },
+        { to: '/ncs', label: 'Danh sách Nghiên cứu sinh', keywords: 'nghien cuu sinh ncs phd', icon: 'ncs' },
+        { to: '/scientists', label: 'Danh sách Cán bộ & Hội đồng', keywords: 'can bo hoi dong cbhd nha khoa hoc', icon: 'sci' },
+        { to: '/import', label: 'Thù lao & Import/Export Excel', keywords: 'thu lao excel import export', icon: 'excel' }
+      );
+    }
+    list.push({ to: '/profile', label: 'Hồ sơ cá nhân & Bảo mật', keywords: 'ho so ca nhan bao mat phien', icon: 'profile' });
+    if (user.phd_student_id) {
+      list.push({ to: '/me', label: 'Cổng Nghiên cứu sinh (/me)', keywords: 'cong nghien cuu sinh me', icon: 'me' });
+    }
+    if (user.scientist_id) {
+      list.push({ to: '/supervisor', label: 'Trang Cán bộ hướng dẫn', keywords: 'trang cbhd huong dan', icon: 'sup' });
+    }
+    list.push({ to: '/notifications', label: 'Thông báo & Nhắc hạn', keywords: 'thong bao nhac han', icon: 'notif' });
+    if (user.role === 'admin' || user.role === 'staff') {
+      list.push({ to: '/settings', label: 'Quản trị & Quy chế 3638', keywords: 'quan tri cai dat quy che 3638', icon: 'settings' });
+    }
+    return list.filter((it) => matchesVietnameseQuery(query, [it.label, it.keywords]));
+  }, [isStaff, user.phd_student_id, user.scientist_id, user.role, query]);
+
+  // Accent-insensitive filtering across 100% of loaded PhDs & Scientists BEFORE capping display count
+  const matchedPhds = useMemo(() => {
+    const filtered = query.trim()
+      ? phds.filter((p) =>
+          matchesVietnameseQuery(query, [
+            p.phd_code,
+            p.full_name,
+            p.dissertation_title,
+            p.adjusted_dissertation_title,
+            p.faculty_name,
+            p.faculty_short_name,
+            p.major_name,
+            p.cohort,
+            ...(p.supervisions || []).map((s: any) => s.full_name),
+          ])
+        )
+      : phds;
+    return filtered.slice(0, 15);
+  }, [phds, query]);
+
+  const matchedScientists = useMemo(() => {
+    if (!isStaff) return [];
+    const filtered = query.trim()
+      ? scientists.filter((s) =>
+          matchesVietnameseQuery(query, [s.full_name, s.title_display, s.work_unit, s.specialization, s.email])
+        )
+      : scientists;
+    return filtered.slice(0, 12);
+  }, [scientists, query, isStaff]);
 
   const go = (to: string) => {
     onOpenChange(false);
@@ -49,97 +117,84 @@ export function CommandPalette({
 
   if (!open) return null;
 
+  const renderIcon = (kind: string) => {
+    if (kind === 'dash') return <LayoutDashboard size={14} />;
+    if (kind === 'ncs' || kind === 'me') return <GraduationCap size={14} />;
+    if (kind === 'sci' || kind === 'sup') return <Users size={14} />;
+    if (kind === 'excel') return <FileSpreadsheet size={14} />;
+    if (kind === 'profile') return <UserCircle size={14} />;
+    if (kind === 'notif') return <Bell size={14} />;
+    return <Settings size={14} />;
+  };
+
+  const hasAnyResult = navShortcuts.length > 0 || matchedPhds.length > 0 || matchedScientists.length > 0;
+
   return (
-    <Command.Dialog open={open} onOpenChange={onOpenChange} label="Tra cứu nhanh UET PhDHub">
-      <div className="fixed inset-0 z-60 bg-slate-900/40 backdrop-blur-[2px] flex items-start justify-center pt-[14vh] px-4" onClick={() => onOpenChange(false)}>
+    <Command.Dialog open={open} onOpenChange={onOpenChange} label="Tra cứu nhanh UET PhDHub" shouldFilter={false}>
+      <div
+        className="fixed inset-0 z-60 bg-slate-900/40 flex items-start justify-center pt-[12vh] px-4"
+        onClick={() => onOpenChange(false)}
+      >
         <div
           className="w-full max-w-xl bg-white rounded-xl border border-slate-200 shadow-2xl overflow-hidden"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-center gap-2.5 px-3.5 border-b border-slate-200">
-            <Search size={15} className="text-slate-400 shrink-0" />
+            <Search size={15} className="text-slate-500 shrink-0" />
             <Command.Input
               autoFocus
-              placeholder="Tìm Mã NCS, Họ tên, Đề tài, Cán bộ hướng dẫn hoặc chức năng..."
+              value={query}
+              onValueChange={setQuery}
+              placeholder="Tìm Mã NCS, Họ tên (có/không dấu), Đề tài, CBHD..."
               className="w-full h-11 text-sm bg-transparent border-0 outline-none text-slate-900 placeholder:text-slate-400"
             />
-            <kbd className="text-[10px] font-mono text-slate-400 border border-slate-200 rounded px-1.5 py-0.5">ESC</kbd>
+            <kbd className="text-[11px] font-mono text-slate-500 border border-slate-200 rounded px-1.5 py-0.5">ESC</kbd>
           </div>
           <Command.List className="py-1.5">
-            <Command.Empty className="py-8 text-center text-xs text-slate-500">
-              Không tìm thấy kết quả khớp.
-            </Command.Empty>
+            {!hasAnyResult && (
+              <div className="py-8 text-center text-xs text-slate-500">Không tìm thấy kết quả khớp.</div>
+            )}
 
-            <Command.Group heading="Điều hướng nhanh">
-              {isStaff && (
-                <>
-                  <Command.Item onSelect={() => go('/')}>
-                    <span className="inline-flex items-center gap-2"><LayoutDashboard size={14} /> Tổng quan Phòng CTSV</span>
-                  </Command.Item>
-                  <Command.Item onSelect={() => go('/ncs')}>
-                    <span className="inline-flex items-center gap-2"><GraduationCap size={14} /> Danh sách Nghiên cứu sinh</span>
-                  </Command.Item>
-                  <Command.Item onSelect={() => go('/scientists')}>
-                    <span className="inline-flex items-center gap-2"><Users size={14} /> Danh sách Cán bộ & Hội đồng</span>
-                  </Command.Item>
-                  <Command.Item onSelect={() => go('/import')}>
-                    <span className="inline-flex items-center gap-2"><FileSpreadsheet size={14} /> Import / Export Excel</span>
-                  </Command.Item>
-                </>
-              )}
-              <Command.Item onSelect={() => go('/profile')}>
-                <span className="inline-flex items-center gap-2"><UserCircle size={14} /> Hồ sơ cá nhân & Bảo mật</span>
-              </Command.Item>
-              {user.phd_student_id && (
-                <Command.Item onSelect={() => go('/me')}>
-                  <span className="inline-flex items-center gap-2"><GraduationCap size={14} /> Cổng Nghiên cứu sinh (/me)</span>
-                </Command.Item>
-              )}
-              {user.scientist_id && (
-                <Command.Item onSelect={() => go('/supervisor')}>
-                  <span className="inline-flex items-center gap-2"><Users size={14} /> Trang Cán bộ hướng dẫn</span>
-                </Command.Item>
-              )}
-              <Command.Item onSelect={() => go('/notifications')}>
-                <span className="inline-flex items-center gap-2"><Bell size={14} /> Thông báo & Nhắc hạn</span>
-              </Command.Item>
-              {user.role === 'admin' && (
-                <Command.Item onSelect={() => go('/settings')}>
-                  <span className="inline-flex items-center gap-2"><Settings size={14} /> Cài đặt Quy chế 3638</span>
-                </Command.Item>
-              )}
-            </Command.Group>
-
-            {phds.length > 0 && (
-              <Command.Group heading="Nghiên cứu sinh">
-                {phds.slice(0, 12).map((p) => (
-                  <Command.Item
-                    key={p.id}
-                    value={`${p.phd_code} ${p.full_name} ${p.dissertation_title || ''} ${p.faculty_name || ''}`}
-                    onSelect={() => go(`/ncs/${p.id}`)}
-                  >
-                    <div className="min-w-0">
-                      <span className="mono text-xs font-semibold text-[#034ea1] mr-2">{p.phd_code}</span>
-                      <span className="font-medium text-slate-900">{p.full_name}</span>
-                    </div>
-                    <span className="text-[11px] text-slate-400 truncate max-w-[160px]">{p.faculty_short_name || p.cohort}</span>
+            {navShortcuts.length > 0 && (
+              <Command.Group heading="Điều hướng nhanh">
+                {navShortcuts.map((item) => (
+                  <Command.Item key={item.to} value={item.to} onSelect={() => go(item.to)}>
+                    <span className="inline-flex items-center gap-2">
+                      {renderIcon(item.icon)} {item.label}
+                    </span>
                   </Command.Item>
                 ))}
               </Command.Group>
             )}
 
-            {scientists.length > 0 && (
-              <Command.Group heading="Cán bộ / Nhà khoa học">
-                {scientists.slice(0, 10).map((s) => (
+            {matchedPhds.length > 0 && (
+              <Command.Group heading={`Nghiên cứu sinh (${query.trim() ? matchedPhds.length : phds.length})`}>
+                {matchedPhds.map((p) => (
+                  <Command.Item key={`phd-${p.id}`} value={`phd-${p.id}`} onSelect={() => go(`/ncs/${p.id}`)}>
+                    <div className="min-w-0 truncate">
+                      <span className="mono text-xs font-semibold text-[#034ea1] mr-2">{p.phd_code}</span>
+                      <span className="font-medium text-slate-900">{p.full_name}</span>
+                    </div>
+                    <span className="text-xs text-slate-500 truncate max-w-[160px] shrink-0">
+                      {p.faculty_short_name || p.cohort}
+                    </span>
+                  </Command.Item>
+                ))}
+              </Command.Group>
+            )}
+
+            {matchedScientists.length > 0 && (
+              <Command.Group heading={`Cán bộ / Nhà khoa học (${query.trim() ? matchedScientists.length : scientists.length})`}>
+                {matchedScientists.map((s) => (
                   <Command.Item
-                    key={s.id}
-                    value={`${s.full_name} ${s.title_display} ${s.work_unit || ''} ${s.specialization || ''}`}
-                    onSelect={() => go(`/scientists?search=${encodeURIComponent(s.full_name)}`)}
+                    key={`sci-${s.id}`}
+                    value={`sci-${s.id}`}
+                    onSelect={() => go(`/scientists?tab=all&search=${encodeURIComponent(s.full_name)}`)}
                   >
-                    <span className="font-medium text-slate-900">
+                    <span className="font-medium text-slate-900 truncate">
                       {s.title_display} {s.full_name}
                     </span>
-                    <span className="text-[11px] text-slate-400 truncate max-w-[200px]">{s.work_unit}</span>
+                    <span className="text-xs text-slate-500 truncate max-w-[200px] shrink-0">{s.work_unit}</span>
                   </Command.Item>
                 ))}
               </Command.Group>

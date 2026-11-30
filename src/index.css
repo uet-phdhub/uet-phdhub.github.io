@@ -338,3 +338,38 @@ body {
   background: #eff5fc;
   color: #034ea1;
 }
+
+/* Clean Institutional Print Layout (Ctrl+P for A4 dossiers & tables) */
+@media print {
+  header.uet-header,
+  footer,
+  .no-print,
+  button,
+  [role="tablist"],
+  .uet-overlay {
+    display: none !important;
+  }
+
+  body,
+  html {
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 12px !important;
+  }
+
+  main.workspace-content {
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .uet-table thead th {
+    position: static !important;
+    background: #f1f5f9 !important;
+    color: #0f172a !important;
+  }
+
+  .overflow-x-auto {
+    overflow: visible !important;
+  }
+}

@@ -1,0 +1,234 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http, { type Server } from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import test, { after, before } from 'node:test';
+import zlib from 'node:zlib';
+import { createApp } from '../server/app';
+import { initDb } from '../server/db/initDb';
+import { seedDemoDataIfEmpty } from '../server/db/seedData';
+import { resetAllRateLimitersForTest } from '../server/middlewares/security';
+import { matchesVietnameseQuery, normalizeVietnamese } from '../shared/text';
+
+let server: Server;
+let baseUrl = '';
+let port = 0;
+let tempDbFile = '';
+
+async function reqJson(urlPath: string, options: RequestInit = {}, token?: string) {
+  const headers = new Headers(options.headers || {});
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (options.body && typeof options.body === 'string' && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const res = await fetch(`${baseUrl}${urlPath}`, { ...options, headers });
+  const buf = Buffer.from(await res.arrayBuffer());
+  const text = buf.toString('utf8');
+  let json: any = null;
+  try {
+    json = JSON.parse(text);
+  } catch {}
+  return { status: res.status, json, text, buf, headers: res.headers };
+}
+
+async function devLogin(email: string): Promise<{ token: string; user: any }> {
+  const r = await reqJson('/api/auth/dev-login', { method: 'POST', body: JSON.stringify({ email }) });
+  assert.equal(r.status, 200, `Expected dev-login 200 for ${email}, got ${r.status}: ${r.text}`);
+  return r.json;
+}
+
+function rawHttpGet(urlPath: string, headers: Record<string, string>) {
+  return new Promise<{ statusCode: number; headers: http.IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: '127.0.0.1',
+        port,
+        path: urlPath,
+        method: 'GET',
+        headers,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+        res.on('end', () => {
+          resolve({
+            statusCode: res.statusCode || 0,
+            headers: res.headers,
+            body: Buffer.concat(chunks),
+          });
+        });
+      }
+    );
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+before(async () => {
+  process.env.NODE_ENV = 'test';
+  process.env.ALLOW_DEV_LOGIN = 'true';
+  tempDbFile = path.join(os.tmpdir(), `uet-phdhub-nfr-v24-test-${Date.now()}.db`);
+  await initDb(`file:${tempDbFile}`);
+  await seedDemoDataIfEmpty();
+  resetAllRateLimitersForTest();
+
+  const app = await createApp({ vite: false });
+  await new Promise<void>((resolve) => {
+    server = app.listen(0, '127.0.0.1', () => {
+      const addr = server.address() as any;
+      port = addr.port;
+      baseUrl = `http://127.0.0.1:${port}`;
+      resolve();
+    });
+  });
+});
+
+after(async () => {
+  resetAllRateLimitersForTest();
+  if (server) {
+    server.closeAllConnections?.();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+  try {
+    if (tempDbFile && fs.existsSync(tempDbFile)) fs.unlinkSync(tempDbFile);
+  } catch {}
+});
+
+test('v2.4 Vietnamese accent-insensitive normalization & matching', () => {
+  assert.equal(normalizeVietnamese('Nguyễn Minh Hải'), 'nguyen minh hai');
+  assert.equal(normalizeVietnamese('GS.TSKH Nguyễn Đình Đức'), 'gs.tskh nguyen dinh duc');
+  assert.equal(normalizeVietnamese('Đặng Khánh Linh'), 'dang khanh linh');
+
+  assert.equal(matchesVietnameseQuery('minh hai', ['Nguyễn Minh Hải']), true);
+  assert.equal(matchesVietnameseQuery('dinh duc', ['GS.TSKH Nguyễn Đình Đức']), true);
+  assert.equal(matchesVietnameseQuery('dang khanh', ['Đặng Khánh Linh', 'CNTT']), true);
+  assert.equal(matchesVietnameseQuery('cntt linh', ['Đặng Khánh Linh', 'CNTT']), true);
+  assert.equal(matchesVietnameseQuery('minh quang', ['Nguyễn Minh Hải']), false);
+});
+
+test('v2.4 OWASP security headers, X-Request-Id & disabled X-Powered-By', async () => {
+  const health = await reqJson('/api/health');
+  assert.equal(health.status, 200);
+  assert.equal(health.headers.get('x-powered-by'), null);
+  assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(health.headers.get('x-frame-options'), 'DENY');
+  assert.equal(health.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+  assert.ok((health.headers.get('permissions-policy') || '').includes('camera=()'));
+  assert.ok((health.headers.get('x-request-id') || '').length >= 8);
+
+  const admin = await devLogin('ctsv.admin@vnu.edu.vn');
+  const dataRes = await reqJson('/api/catalogs', {}, admin.token);
+  assert.equal(dataRes.status, 200);
+  assert.equal(dataRes.headers.get('cache-control'), 'no-store, private');
+});
+
+test('v2.4 HTTP gzip compression on JSON responses > 1 KB', async () => {
+  const admin = await devLogin('ctsv.admin@vnu.edu.vn');
+  const rawRes = await rawHttpGet('/api/phd-students', {
+    Authorization: `Bearer ${admin.token}`,
+    'Accept-Encoding': 'gzip, deflate',
+  });
+  assert.equal(rawRes.statusCode, 200);
+  assert.equal(rawRes.headers['content-encoding'], 'gzip');
+
+  const decompressed = zlib.gunzipSync(rawRes.body).toString('utf8');
+  const parsed = JSON.parse(decompressed);
+  assert.ok(Array.isArray(parsed.items));
+  assert.ok(decompressed.length > 1024, 'Expected seeded payload > 1KB');
+  assert.ok(rawRes.body.length < decompressed.length, 'Expected gzipped payload smaller than raw JSON');
+});
+
+test('v2.4 User Auth Cache instant invalidation on session revoke', async () => {
+  const admin = await devLogin('ctsv.admin@vnu.edu.vn');
+
+  // Populate 20s auth cache
+  const firstMe = await reqJson('/api/profile/me', {}, admin.token);
+  assert.equal(firstMe.status, 200);
+
+  // Revoke other sessions (increments session_version & invalidates userCache immediately)
+  const revokeRes = await reqJson('/api/profile/revoke-other-sessions', { method: 'POST' }, admin.token);
+  assert.equal(revokeRes.status, 200);
+  assert.ok(revokeRes.json?.token);
+
+  // Old token must fail IMMEDIATELY with 401 (no stale 20s cache window!)
+  const staleRes = await reqJson('/api/profile/me', {}, admin.token);
+  assert.equal(staleRes.status, 401);
+
+  // New token works immediately
+  const freshRes = await reqJson('/api/profile/me', {}, revokeRes.json.token);
+  assert.equal(freshRes.status, 200);
+});
+
+test('v2.4 Catalogs Cache instant invalidation on faculty creation', async () => {
+  const admin = await devLogin('ctsv.admin@vnu.edu.vn');
+
+  // Prime /api/catalogs cache
+  const cat1 = await reqJson('/api/catalogs', {}, admin.token);
+  assert.equal(cat1.status, 200);
+  const initialCount = cat1.json.faculties.length;
+
+  // Create a new faculty (must clear catalogs cache)
+  const createRes = await reqJson(
+    '/api/settings/faculties',
+    {
+      method: 'POST',
+      body: JSON.stringify({ code: 'KHTN_TEST', name: 'Viện Kiểm thử NFR', short_name: 'KHTN' }),
+    },
+    admin.token
+  );
+  assert.equal(createRes.status, 201);
+
+  // Next GET /api/catalogs immediately reflects the new faculty
+  const cat2 = await reqJson('/api/catalogs', {}, admin.token);
+  assert.equal(cat2.status, 200);
+  assert.equal(cat2.json.faculties.length, initialCount + 1);
+  assert.ok(cat2.json.faculties.some((f: any) => f.code === 'KHTN_TEST'));
+});
+
+test('v2.4 Scientist optimistic locking returns 409 on stale expectedRevision', async () => {
+  const admin = await devLogin('ctsv.admin@vnu.edu.vn');
+  const listRes = await reqJson('/api/scientists?listType=all', {}, admin.token);
+  assert.equal(listRes.status, 200);
+  const target = listRes.json.items[0];
+  assert.ok(target?.id);
+
+  // Stale expectedRevision -> 409 Conflict
+  const conflictRes = await reqJson(
+    `/api/scientists/${target.id}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ notes: 'Should fail', expectedRevision: 999 }),
+    },
+    admin.token
+  );
+  assert.equal(conflictRes.status, 409);
+
+  // Matching expectedRevision -> 200 OK and revision incremented
+  const currentRev = Number(target.revision || 1);
+  const okRes = await reqJson(
+    `/api/scientists/${target.id}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ notes: 'Updated cleanly v2.4', expectedRevision: currentRev }),
+    },
+    admin.token
+  );
+  assert.equal(okRes.status, 200);
+  assert.equal(Number(okRes.json.revision), currentRev + 1);
+});
+
+test('v2.4 Sliding-window rate limiter enforces 429 + Retry-After on sensitive auth endpoint', async () => {
+  resetAllRateLimitersForTest();
+  const admin = await devLogin('ctsv.admin@vnu.edu.vn');
+
+  for (let i = 0; i < 10; i++) {
+    const r = await reqJson('/api/auth/claim-profile/candidates', { method: 'GET' }, admin.token);
+    assert.notEqual(r.status, 429, `Request ${i + 1} should not be rate limited`);
+  }
+
+  const blocked = await reqJson('/api/auth/claim-profile/candidates', { method: 'GET' }, admin.token);
+  assert.equal(blocked.status, 429);
+  assert.ok(Number(blocked.headers.get('retry-after')) >= 1);
+  resetAllRateLimitersForTest();
+});

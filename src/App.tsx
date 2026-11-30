@@ -7,15 +7,17 @@ import {
   Bell,
   CheckCircle2,
   ChevronDown,
+  Loader2,
   LogOut,
   Menu,
   Search,
   UserCircle,
+  WifiOff,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { HashRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { Toaster } from 'sonner';
+import { toast, Toaster } from 'sonner';
 import type {
   AuthUser,
   CohortItem,
@@ -26,20 +28,70 @@ import type {
   SystemBannerConfig,
 } from '../shared/types';
 import { CommandPalette } from './components/CommandPalette';
-import { DashboardPage } from './pages/DashboardPage';
-import { ImportExportPage } from './pages/ImportExportPage';
-import { NotificationsPage } from './pages/NotificationsPage';
-import { PhdDetailPage } from './pages/PhdDetailPage';
-import { PhdListPage } from './pages/PhdListPage';
-import { PhdPortalPage } from './pages/PhdPortalPage';
-import { ProfilePage } from './pages/ProfilePage';
-import { RequestsPage } from './pages/RequestsPage';
-import { ScientistsPage } from './pages/ScientistsPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { SupervisorPortalPage } from './pages/SupervisorPortalPage';
-import { apiFetch } from './shared/api';
+import { AppErrorBoundary } from './components/ErrorBoundary';
+import { apiFetch, clearApiCache } from './shared/api';
 import { GOOGLE_CLIENT_ID } from './shared/config';
-import { Button, cn } from './shared/ui';
+import { Button, cn, Panel, Skeleton } from './shared/ui';
+
+// Route-level lazy loading so initial JS stays slim (~60% reduction on first load)
+const loadDashboard = () => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage }));
+const loadPhdList = () => import('./pages/PhdListPage').then((m) => ({ default: m.PhdListPage }));
+const loadPhdDetail = () => import('./pages/PhdDetailPage').then((m) => ({ default: m.PhdDetailPage }));
+const loadPhdPortal = () => import('./pages/PhdPortalPage').then((m) => ({ default: m.PhdPortalPage }));
+const loadProfile = () => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage }));
+const loadScientists = () => import('./pages/ScientistsPage').then((m) => ({ default: m.ScientistsPage }));
+const loadRequests = () => import('./pages/RequestsPage').then((m) => ({ default: m.RequestsPage }));
+const loadImportExport = () => import('./pages/ImportExportPage').then((m) => ({ default: m.ImportExportPage }));
+const loadNotifications = () => import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage }));
+const loadSettings = () => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }));
+const loadSupervisorPortal = () => import('./pages/SupervisorPortalPage').then((m) => ({ default: m.SupervisorPortalPage }));
+
+const DashboardPage = lazy(loadDashboard);
+const PhdListPage = lazy(loadPhdList);
+const PhdDetailPage = lazy(loadPhdDetail);
+const PhdPortalPage = lazy(loadPhdPortal);
+const ProfilePage = lazy(loadProfile);
+const ScientistsPage = lazy(loadScientists);
+const RequestsPage = lazy(loadRequests);
+const ImportExportPage = lazy(loadImportExport);
+const NotificationsPage = lazy(loadNotifications);
+const SettingsPage = lazy(loadSettings);
+const SupervisorPortalPage = lazy(loadSupervisorPortal);
+
+const prefetchedRoutes = new Set<string>();
+function prefetchRoute(to: string) {
+  const base = to.split('?')[0];
+  if (prefetchedRoutes.has(base)) return;
+  prefetchedRoutes.add(base);
+  if (base === '/') loadDashboard();
+  else if (base === '/ncs') loadPhdList();
+  else if (base.startsWith('/ncs/')) loadPhdDetail();
+  else if (base === '/me') loadPhdPortal();
+  else if (base === '/profile') loadProfile();
+  else if (base === '/scientists') loadScientists();
+  else if (base === '/requests') loadRequests();
+  else if (base === '/import') loadImportExport();
+  else if (base === '/notifications') loadNotifications();
+  else if (base === '/settings') loadSettings();
+  else if (base === '/supervisor') loadSupervisorPortal();
+}
+
+function RouteFallback() {
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
+        <Skeleton className="h-7 w-40" />
+        <Skeleton className="h-9 w-28" />
+      </div>
+      <Panel className="p-5 space-y-3">
+        <Skeleton className="h-4 w-56" />
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-10 w-full" />
+      </Panel>
+    </div>
+  );
+}
 
 export interface AppCatalogs {
   faculties: FacultyItem[];
@@ -81,6 +133,8 @@ function TopNavLink({ to, label, active, badge }: { to: string; label: string; a
   return (
     <Link
       to={to}
+      onMouseEnter={() => prefetchRoute(to)}
+      onFocus={() => prefetchRoute(to)}
       className={cn(
         'h-10 inline-flex items-center gap-1.5 px-3 first:pl-0 text-[13px] border-b-2 transition-colors whitespace-nowrap',
         active
@@ -121,6 +175,22 @@ function AuthenticatedShell({
   const navigate = useNavigate();
   const [cmdOpen, setCmdOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [slowApi, setSlowApi] = useState(false);
+  const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false);
+
+  useEffect(() => {
+    const onSlow = (e: Event) => setSlowApi(Boolean((e as CustomEvent)?.detail?.active));
+    const onOffline = () => setOffline(true);
+    const onOnline = () => setOffline(false);
+    window.addEventListener('phdhub-slow-api', onSlow);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('phdhub-slow-api', onSlow);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, []);
 
   const isStaff = user.role === 'admin' || user.role === 'staff';
   const isSupervisorView =
@@ -168,6 +238,12 @@ function AuthenticatedShell({
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f6f8fa]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-60 focus:px-3 focus:py-2 focus:rounded-md focus:bg-[#034ea1] focus:text-white focus:text-xs focus:font-semibold focus:shadow-lg"
+      >
+        Chuyển tới nội dung chính
+      </a>
       {/* Official UET Blue Header — Compact, Crisp & Responsive */}
       <header className="uet-header text-white sticky top-0 z-30">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8 h-14 flex items-center justify-between gap-3">
@@ -393,22 +469,52 @@ function AuthenticatedShell({
         </div>
       )}
 
+      {/* Network Offline / Render Cold-Start Status Strip */}
+      {(offline || slowApi) && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={cn(
+            'no-print border-b text-xs py-1.5',
+            offline ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-[#eff5fc] border-[#d2e4f8] text-[#034ea1]'
+          )}
+        >
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8 flex items-center gap-2">
+            {offline ? (
+              <>
+                <WifiOff size={13} className="shrink-0" />
+                <span>Thiết bị đang ngoại tuyến. Một số dữ liệu chưa thể đồng bộ.</span>
+              </>
+            ) : (
+              <>
+                <Loader2 size={13} className="shrink-0 animate-spin" />
+                <span>Đang đánh thức máy chủ API — vui lòng đợi trong giây lát...</span>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Adaptive Centered Workspace (1440px cap on wide 1920px+ office monitors) */}
-      <main className="workspace-content flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8 py-5 sm:py-6">
-        <Routes>
-          <Route path="/" element={isStaff ? <DashboardPage user={user} /> : <Navigate to={defaultRoute} replace />} />
-          <Route path="/me" element={user.phd_student_id ? <PhdPortalPage user={user} /> : <Navigate to={defaultRoute} replace />} />
-          <Route path="/profile" element={<ProfilePage user={user} onUserUpdated={onRefreshUnread} onTokenRefreshed={onTokenRefreshed} />} />
-          <Route path="/ncs" element={<PhdListPage user={user} catalogs={catalogs} />} />
-          <Route path="/ncs/:id" element={<PhdDetailPage user={user} catalogs={catalogs} />} />
-          <Route path="/scientists" element={isStaff ? <ScientistsPage user={user} catalogs={catalogs} /> : <Navigate to={defaultRoute} replace />} />
-          <Route path="/requests" element={<RequestsPage user={user} onChanged={onRefreshUnread} />} />
-          <Route path="/import" element={isStaff ? <ImportExportPage user={user} /> : <Navigate to={defaultRoute} replace />} />
-          <Route path="/notifications" element={<NotificationsPage user={user} onUnreadChanged={onRefreshUnread} />} />
-          <Route path="/settings" element={isStaff ? <SettingsPage catalogs={catalogs} onRefreshCatalogs={onRefreshCatalogs} /> : <Navigate to={defaultRoute} replace />} />
-          <Route path="/supervisor" element={user.scientist_id ? <SupervisorPortalPage user={user} catalogs={catalogs} /> : <Navigate to={defaultRoute} replace />} />
-          <Route path="*" element={<Navigate to={defaultRoute} replace />} />
-        </Routes>
+      <main id="main-content" className="workspace-content flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8 py-5 sm:py-6">
+        <AppErrorBoundary>
+          <Suspense fallback={<RouteFallback />}>
+            <Routes>
+              <Route path="/" element={isStaff ? <DashboardPage user={user} /> : <Navigate to={defaultRoute} replace />} />
+              <Route path="/me" element={user.phd_student_id ? <PhdPortalPage user={user} /> : <Navigate to={defaultRoute} replace />} />
+              <Route path="/profile" element={<ProfilePage user={user} onUserUpdated={onRefreshUnread} onTokenRefreshed={onTokenRefreshed} />} />
+              <Route path="/ncs" element={<PhdListPage user={user} catalogs={catalogs} />} />
+              <Route path="/ncs/:id" element={<PhdDetailPage user={user} catalogs={catalogs} />} />
+              <Route path="/scientists" element={isStaff ? <ScientistsPage user={user} catalogs={catalogs} /> : <Navigate to={defaultRoute} replace />} />
+              <Route path="/requests" element={<RequestsPage user={user} onChanged={onRefreshUnread} />} />
+              <Route path="/import" element={isStaff ? <ImportExportPage user={user} /> : <Navigate to={defaultRoute} replace />} />
+              <Route path="/notifications" element={<NotificationsPage user={user} onUnreadChanged={onRefreshUnread} />} />
+              <Route path="/settings" element={isStaff ? <SettingsPage catalogs={catalogs} onRefreshCatalogs={onRefreshCatalogs} /> : <Navigate to={defaultRoute} replace />} />
+              <Route path="/supervisor" element={user.scientist_id ? <SupervisorPortalPage user={user} catalogs={catalogs} /> : <Navigate to={defaultRoute} replace />} />
+              <Route path="*" element={<Navigate to={defaultRoute} replace />} />
+            </Routes>
+          </Suspense>
+        </AppErrorBoundary>
       </main>
 
       <footer className="border-t border-slate-200 bg-white py-3 text-xs text-slate-500">
@@ -707,6 +813,7 @@ export default function App() {
   const [pendingRequests, setPendingRequests] = useState(0);
 
   const handleLogout = useCallback(() => {
+    clearApiCache();
     localStorage.removeItem('phdhub_token');
     localStorage.removeItem('phdhub_user');
     setToken(null);
@@ -742,7 +849,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const onExpired = () => handleLogout();
+    const onExpired = () => {
+      if (localStorage.getItem('phdhub_token')) {
+        toast.info('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+      }
+      handleLogout();
+    };
     window.addEventListener('phdhub-auth-expired', onExpired);
     return () => window.removeEventListener('phdhub-auth-expired', onExpired);
   }, [handleLogout]);

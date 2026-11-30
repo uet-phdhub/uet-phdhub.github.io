@@ -17,9 +17,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { STUDY_STATUS_LABELS, SUPERVISION_ROLE_LABELS } from '../../shared/regulation3638';
+import { matchesVietnameseQuery } from '../../shared/text';
 import type { AuthUser, StudyStatus, SupervisionRole } from '../../shared/types';
 import type { AppCatalogs } from '../App';
-import { apiFetch, downloadBlob } from '../shared/api';
+import { apiFetch, downloadBlob, getCachedApi } from '../shared/api';
 import { computePhdLifecycleStage, copyValue, formatDateVN, PHD_LIFECYCLE_STAGES } from '../shared/format';
 import {
   Button,
@@ -98,10 +99,8 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
     dissertation_title: '',
   });
 
-  const loadList = useCallback(async () => {
-    setLoading(true);
+  const buildApiPath = useCallback(() => {
     const params = new URLSearchParams();
-    if (search.trim()) params.set('search', search.trim());
     if (facultyId) params.set('facultyId', facultyId);
     if (majorId) params.set('majorId', majorId);
     if (studyStatus !== 'all') params.set('studyStatus', studyStatus);
@@ -109,20 +108,78 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
     if (deadlineAlert !== 'all') params.set('deadlineAlert', deadlineAlert);
     if (!includeCompleted) params.set('includeCompleted', 'false');
     if (supervisorView) params.set('view', 'supervisor');
+    const qs = params.toString();
+    return qs ? `/api/phd-students?${qs}` : '/api/phd-students';
+  }, [facultyId, majorId, studyStatus, pubStatus, deadlineAlert, includeCompleted, supervisorView]);
 
-    try {
-      const data = await apiFetch<{ items: any[] }>(`/api/phd-students?${params.toString()}`);
-      setItems(data.items || []);
-    } catch (err: any) {
-      toast.error(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [search, facultyId, majorId, studyStatus, pubStatus, deadlineAlert, includeCompleted, supervisorView]);
+  const loadList = useCallback(
+    async (signal?: AbortSignal) => {
+      const apiPath = buildApiPath();
+      const cached = getCachedApi<{ items: any[] }>(apiPath);
+      if (cached?.items) {
+        setItems(cached.items);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+
+      try {
+        const data = await apiFetch<{ items: any[] }>(apiPath, { signal });
+        setItems(data.items || []);
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') toast.error(err.message);
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [buildApiPath]
+  );
 
   useEffect(() => {
-    loadList();
+    const controller = new AbortController();
+    loadList(controller.signal);
+    return () => controller.abort();
   }, [loadList]);
+
+  // Sync structured filters + debounced search to URL so Back/F5 preserves exact filter state
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const next = new URLSearchParams();
+      if (search.trim()) next.set('search', search.trim());
+      if (facultyId) next.set('facultyId', facultyId);
+      if (majorId) next.set('majorId', majorId);
+      if (studyStatus !== 'all') next.set('studyStatus', studyStatus);
+      if (pubStatus !== 'all') next.set('pubStatus', pubStatus);
+      if (deadlineAlert !== 'all') next.set('deadlineAlert', deadlineAlert);
+      if (supervisorView) next.set('view', 'supervisor');
+      if (showCreate) next.set('create', '1');
+      if (next.toString() !== searchParams.toString()) {
+        setSearchParams(next, { replace: true });
+      }
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [search, facultyId, majorId, studyStatus, pubStatus, deadlineAlert, supervisorView, showCreate, searchParams, setSearchParams]);
+
+  // Instant Vietnamese accent-insensitive filtering across code, name, title, supervisors, faculty, cohort
+  const visibleItems = useMemo(() => {
+    if (!search.trim()) return items;
+    return items.filter((p) =>
+      matchesVietnameseQuery(search, [
+        p.phd_code,
+        p.full_name,
+        p.email,
+        p.work_unit,
+        p.cohort,
+        p.faculty_name,
+        p.faculty_short_name,
+        p.major_name,
+        p.dissertation_title,
+        p.adjusted_dissertation_title,
+        p.admission_decision_no,
+        ...(p.supervisions || []).map((s: any) => `${s.title_display || ''} ${s.full_name || ''}`),
+      ])
+    );
+  }, [items, search]);
 
   const popoverFilterCount =
     (facultyId ? 1 : 0) +
@@ -363,7 +420,7 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
     <div className="space-y-5">
       <PageTop
         title={supervisorView ? 'NCS đang hướng dẫn' : 'Nghiên cứu sinh'}
-        count={items.length}
+        count={visibleItems.length}
         actions={
           isStaff && !supervisorView ? (
             <>
@@ -411,7 +468,7 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
       />
 
       <DataTable
-        data={items}
+        data={visibleItems}
         columns={columns}
         loading={loading}
         initialColumnVisibility={{ max_deadline: false, accumulated_credits: false }}

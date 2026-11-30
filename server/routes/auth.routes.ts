@@ -5,7 +5,7 @@ import { getPermissionsForUser } from '../../shared/permissions';
 import type { AuthUser, UserRole } from '../../shared/types';
 import { ADMIN_EMAIL, ALLOW_DEV_LOGIN, GOOGLE_CLIENT_ID, JWT_SECRET } from '../config';
 import { db } from '../db';
-import { authenticateToken, isAdminOrStaff, signAuthToken } from '../middlewares/auth';
+import { authenticateToken, invalidateUserCache, isAdminOrStaff, signAuthToken } from '../middlewares/auth';
 import { recordAuthEvent } from '../services/audit';
 import { createNotification } from '../services/email';
 import { getSystemBannerConfig } from '../services/settings';
@@ -123,6 +123,7 @@ async function resolveAndUpsertUserByEmail(
             WHERE id = ?`,
       args: [picture || null, role, isSupervisor, scientistId, phdStudentId, userId],
     });
+    invalidateUserCache(userId);
   }
 
   const user: AuthUser = {

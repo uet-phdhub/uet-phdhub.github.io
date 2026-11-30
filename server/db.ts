@@ -11,6 +11,50 @@ export class CloudflareD1Client implements DatabaseClient {
     this.baseUrl = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`;
   }
 
+  private async fetchD1WithRetry(payload: Record<string, unknown>, allowRetry: boolean): Promise<any> {
+    const retryDelays = [300, 800];
+    const maxAttempts = allowRetry ? retryDelays.length + 1 : 1;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        const res = await fetch(this.baseUrl, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${this.apiToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(15_000),
+        });
+
+        if (!res.ok) {
+          const isTransient = res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504;
+          if (allowRetry && isTransient && attempt < retryDelays.length) {
+            await new Promise((r) => setTimeout(r, retryDelays[attempt]));
+            continue;
+          }
+          const errText = await res.text();
+          const err = new Error(`D1 HTTP Error ${res.status}: ${errText}`);
+          (err as any).status = res.status;
+          throw err;
+        }
+
+        const data = (await res.json()) as any;
+        if (!data.success) {
+          throw new Error(`D1 Query Error: ${data.errors?.[0]?.message || JSON.stringify(data.errors)}`);
+        }
+        return data;
+      } catch (err: any) {
+        const isRetryableErr = err?.name === 'TimeoutError' || err?.name === 'AbortError' || err?.code === 'ECONNRESET' || !err?.status;
+        if (allowRetry && isRetryableErr && attempt < retryDelays.length) {
+          await new Promise((r) => setTimeout(r, retryDelays[attempt]));
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
+
   async execute(stmt: string | { sql: string; args?: any[] }): Promise<DatabaseResult> {
     const sql = typeof stmt === 'string' ? stmt : stmt.sql;
     const params = typeof stmt === 'string' ? undefined : stmt.args;
@@ -19,26 +63,8 @@ export class CloudflareD1Client implements DatabaseClient {
       payload.params = params.map((p) => (p === undefined ? null : typeof p === 'boolean' ? (p ? 1 : 0) : p));
     }
 
-    const res = await fetch(this.baseUrl, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.apiToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
-    });
-
-    if (!res.ok) {
-      const errText = await res.text();
-      const err = new Error(`D1 HTTP Error ${res.status}: ${errText}`);
-      (err as any).status = res.status;
-      throw err;
-    }
-
-    const data = (await res.json()) as any;
-    if (!data.success) {
-      throw new Error(`D1 Query Error: ${data.errors?.[0]?.message || JSON.stringify(data.errors)}`);
-    }
+    const isReadOnly = /^\s*(SELECT|PRAGMA|WITH)\b/i.test(sql);
+    const data = await this.fetchD1WithRetry(payload, isReadOnly);
     const first = data.result?.[0];
     return {
       rows: first?.results || [],
@@ -48,21 +74,7 @@ export class CloudflareD1Client implements DatabaseClient {
   }
 
   async executeMultiple(sql: string): Promise<void> {
-    const res = await fetch(this.baseUrl, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.apiToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ sql }),
-    });
-    if (!res.ok) {
-      throw new Error(`D1 HTTP Error ${res.status}: ${await res.text()}`);
-    }
-    const data = (await res.json()) as any;
-    if (!data.success) {
-      throw new Error(`D1 ExecuteMultiple Error: ${data.errors?.[0]?.message || JSON.stringify(data.errors)}`);
-    }
+    await this.fetchD1WithRetry({ sql }, false);
   }
 
   async batch(statements: Array<{ sql: string; args?: any[] }>): Promise<DatabaseResult[]> {
@@ -72,17 +84,7 @@ export class CloudflareD1Client implements DatabaseClient {
       if (q.endsWith(';')) q = q.slice(0, -1);
       return this.formatSqlWithArgs(q, st.args);
     });
-    const res = await fetch(this.baseUrl, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.apiToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ sql: formatted.join(';\n') + ';' }),
-    });
-    if (!res.ok) throw new Error(`D1 HTTP Error ${res.status}: ${await res.text()}`);
-    const data = (await res.json()) as any;
-    if (!data.success) throw new Error(`D1 Batch Error: ${data.errors?.[0]?.message || JSON.stringify(data.errors)}`);
+    const data = await this.fetchD1WithRetry({ sql: formatted.join(';\n') + ';' }, false);
     return (data.result || []).map((r: any) => ({
       rows: r.results || [],
       lastInsertRowid: r.meta?.last_row_id,

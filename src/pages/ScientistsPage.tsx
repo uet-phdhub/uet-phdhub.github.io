@@ -25,9 +25,10 @@ import {
   DEFAULT_REGULATION_3638_CONFIG,
   PUBLICATION_TYPE_LABELS,
 } from '../../shared/regulation3638';
+import { matchesVietnameseQuery } from '../../shared/text';
 import type { AuthUser, AuthorRole, PublicationType } from '../../shared/types';
 import type { AppCatalogs } from '../App';
-import { apiFetch, downloadBlob } from '../shared/api';
+import { apiFetch, downloadBlob, getCachedApi } from '../shared/api';
 import { copyValue } from '../shared/format';
 import {
   Button,
@@ -135,30 +136,72 @@ export function ScientistsPage({ user: _user, catalogs }: { user: AuthUser; cata
 
   const regConfig = catalogs.regulationConfig || DEFAULT_REGULATION_3638_CONFIG;
 
-  const loadList = useCallback(async () => {
-    setLoading(true);
+  const buildApiPath = useCallback(() => {
     const params = new URLSearchParams({ listType: tab });
-    if (search.trim()) params.set('search', search.trim());
     if (isInternal) params.set('isInternal', isInternal);
     if (tab === 'supervisor' && quotaStatus !== 'all') params.set('quotaStatus', quotaStatus);
     if (meets3638 !== 'all') params.set('meets3638', meets3638);
-    try {
-      const data = await apiFetch<{ items: any[] }>(`/api/scientists?${params.toString()}`);
-      setItems(data.items || []);
-    } catch (err: any) {
-      toast.error(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [tab, search, isInternal, quotaStatus, meets3638]);
+    return `/api/scientists?${params.toString()}`;
+  }, [tab, isInternal, quotaStatus, meets3638]);
+
+  const loadList = useCallback(
+    async (signal?: AbortSignal) => {
+      const apiPath = buildApiPath();
+      const cached = getCachedApi<{ items: any[] }>(apiPath);
+      if (cached?.items) {
+        setItems(cached.items);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+      try {
+        const data = await apiFetch<{ items: any[] }>(apiPath, { signal });
+        setItems(data.items || []);
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') toast.error(err.message);
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [buildApiPath]
+  );
 
   useEffect(() => {
-    loadList();
+    const controller = new AbortController();
+    loadList(controller.signal);
+    return () => controller.abort();
   }, [loadList]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const next = new URLSearchParams({ tab });
+      if (search.trim()) next.set('search', search.trim());
+      if (isInternal) next.set('isInternal', isInternal);
+      if (tab === 'supervisor' && quotaStatus !== 'all') next.set('quotaStatus', quotaStatus);
+      if (meets3638 !== 'all') next.set('meets3638', meets3638);
+      if (next.toString() !== searchParams.toString()) {
+        setSearchParams(next, { replace: true });
+      }
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [tab, search, isInternal, quotaStatus, meets3638, searchParams, setSearchParams]);
+
+  const visibleItems = useMemo(() => {
+    if (!search.trim()) return items;
+    return items.filter((s) =>
+      matchesVietnameseQuery(search, [
+        s.full_name,
+        s.title_display,
+        s.email,
+        s.phone,
+        s.work_unit,
+        s.specialization,
+      ])
+    );
+  }, [items, search]);
 
   const switchTab = (next: ListTab) => {
     setTab(next);
-    setSearchParams({ tab: next }, { replace: true });
   };
 
   const popoverFilterCount =
@@ -236,7 +279,10 @@ export function ScientistsPage({ user: _user, catalogs }: { user: AuthUser; cata
         saved = await apiFetch('/api/scientists', { method: 'POST', body: JSON.stringify(form) });
         toast.success(`Đã thêm ${saved.title_display} ${saved.full_name}.`);
       } else {
-        saved = await apiFetch(`/api/scientists/${editingSci.id}`, { method: 'PUT', body: JSON.stringify(form) });
+        saved = await apiFetch(`/api/scientists/${editingSci.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({ ...form, expectedRevision: editingSci.revision }),
+        });
         toast.success('Đã cập nhật hồ sơ cán bộ.');
         if (selectedSci?.id === saved.id) setSelectedSci(saved);
       }
@@ -423,7 +469,7 @@ export function ScientistsPage({ user: _user, catalogs }: { user: AuthUser; cata
     <div className="space-y-5">
       <PageTop
         title="Cán bộ & Hội đồng"
-        count={items.length}
+        count={visibleItems.length}
         actions={
           <>
             <DropdownMenu.Root>
@@ -472,7 +518,7 @@ export function ScientistsPage({ user: _user, catalogs }: { user: AuthUser; cata
       />
 
       <DataTable
-        data={items}
+        data={visibleItems}
         columns={columns}
         loading={loading}
         initialColumnVisibility={{ payment: false }}

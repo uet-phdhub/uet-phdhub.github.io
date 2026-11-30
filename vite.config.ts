@@ -21,13 +21,24 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
-            if (id.includes('node_modules')) {
-              if (id.includes('react') || id.includes('react-dom') || id.includes('react-router')) {
-                return 'vendor-react';
-              }
-              if (id.includes('lucide-react')) {
-                return 'vendor-icons';
-              }
+            if (!id.includes('node_modules')) return;
+            const normalized = id.replace(/\\/g, '/');
+            if (normalized.includes('/@tanstack/')) {
+              return 'vendor-table';
+            }
+            if (normalized.includes('/@radix-ui/')) {
+              return 'vendor-radix';
+            }
+            if (normalized.includes('/lucide-react/')) {
+              return 'vendor-icons';
+            }
+            if (
+              normalized.includes('/node_modules/react/') ||
+              normalized.includes('/node_modules/react-dom/') ||
+              normalized.includes('/node_modules/react-router') ||
+              normalized.includes('/node_modules/scheduler/')
+            ) {
+              return 'vendor-react';
             }
           },
         },

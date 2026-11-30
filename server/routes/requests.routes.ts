@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { formatTitleDisplay } from '../../shared/regulation3638';
 import type { ChangeRequestType } from '../../shared/types';
 import { db } from '../db';
-import { authenticateToken, isAdminOrStaff, requirePermission } from '../middlewares/auth';
+import { authenticateToken, invalidateUserCache, isAdminOrStaff, requirePermission } from '../middlewares/auth';
 import { recordAudit } from '../services/audit';
 import { createNotification } from '../services/email';
 import { renderEmailTemplate } from '../services/settings';
@@ -370,6 +370,7 @@ requestsRouter.put(
             }
             appliedSummary = `Đã gắn ${claimEmail} vào hồ sơ NCS #${targetId} và kích hoạt tài khoản.`;
           }
+          invalidateUserCache();
         }
       } else if (existing.request_type === 'profile_correction') {
         const fields = typeof payload.fields === 'object' && payload.fields ? payload.fields : {};

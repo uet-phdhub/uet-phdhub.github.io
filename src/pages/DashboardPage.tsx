@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { AuthUser } from '../../shared/types';
-import { apiFetch, downloadBlob } from '../shared/api';
+import { apiFetch, downloadBlob, getCachedApi } from '../shared/api';
 import { formatDateVN } from '../shared/format';
 import { Button, MetricStrip, PageTop, Panel, SegmentedControl, Skeleton } from '../shared/ui';
 
@@ -11,15 +11,18 @@ type AlertFilter = 'upcoming' | 'overdue' | 'ir_due';
 
 export function DashboardPage({ user: _user }: { user: AuthUser }) {
   const navigate = useNavigate();
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const initialCached = getCachedApi<any>('/api/dashboard/summary');
+  const [data, setData] = useState<any>(initialCached);
+  const [loading, setLoading] = useState(!initialCached);
   const [alertTab, setAlertTab] = useState<AlertFilter>('upcoming');
   const [showAllAlerts, setShowAllAlerts] = useState(false);
   const [showAllFaculties, setShowAllFaculties] = useState(false);
 
   useEffect(() => {
-    setLoading(true);
-    apiFetch('/api/dashboard/summary')
+    const cached = getCachedApi<any>('/api/dashboard/summary');
+    if (!cached) setLoading(true);
+    const controller = new AbortController();
+    apiFetch('/api/dashboard/summary', { signal: controller.signal })
       .then((res) => {
         setData(res);
         const list = (res?.deadlineAlerts || []) as any[];
@@ -28,8 +31,11 @@ export function DashboardPage({ user: _user }: { user: AuthUser }) {
           setAlertTab('overdue');
         }
       })
-      .catch((err) => toast.error(err.message))
+      .catch((err) => {
+        if (err?.name !== 'AbortError') toast.error(err.message);
+      })
       .finally(() => setLoading(false));
+    return () => controller.abort();
   }, []);
 
   if (loading) {

@@ -18,7 +18,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   AUTHOR_ROLE_LABELS,
@@ -61,6 +61,16 @@ type DetailTab =
   | 'seminar_defense'
   | 'independent_review'
   | 'diploma_docs';
+
+const VALID_DETAIL_TABS: readonly DetailTab[] = [
+  'general',
+  'deadlines_courses',
+  'topic_supervisors',
+  'progress_pubs',
+  'seminar_defense',
+  'independent_review',
+  'diploma_docs',
+];
 
 const DOC_CATEGORIES: Record<string, string> = {
   admission_decision: 'QĐ Công nhận NCS',
@@ -107,11 +117,26 @@ function SectionBlock({
 export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: AppCatalogs }) {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isStaff = user.role === 'admin' || user.role === 'staff';
   const isOwnerPhd = user.role === 'phd_student' && Number(user.phd_student_id) === Number(id);
   const regConfig = catalogs.regulationConfig || DEFAULT_REGULATION_3638_CONFIG;
 
-  const [tab, setTab] = useState<DetailTab>('general');
+  const urlTab = searchParams.get('tab') as DetailTab | null;
+  const initialTab: DetailTab =
+    urlTab && VALID_DETAIL_TABS.includes(urlTab) && (urlTab !== 'independent_review' || isStaff)
+      ? urlTab
+      : 'general';
+  const [tab, setTab] = useState<DetailTab>(initialTab);
+  const handleTabChange = (next: DetailTab) => {
+    setTab(next);
+    setSearchParams(next === 'general' ? {} : { tab: next }, { replace: true });
+  };
+  useEffect(() => {
+    if (urlTab && VALID_DETAIL_TABS.includes(urlTab) && (urlTab !== 'independent_review' || isStaff)) {
+      setTab(urlTab);
+    }
+  }, [urlTab, isStaff]);
   const [phd, setPhd] = useState<any>(null);
   const [form, setForm] = useState<any>(null);
   const [dirty, setDirty] = useState(false);
@@ -268,8 +293,8 @@ export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: Ap
     }
   }, [loadData, isStaff]);
 
-  const handleSaveProfile = async () => {
-    if (!form) return;
+  const handleSaveProfile = useCallback(async () => {
+    if (!form || !phd) return;
     setSaving(true);
     try {
       const updated = await apiFetch(`/api/phd-students/${id}`, {
@@ -283,7 +308,29 @@ export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: Ap
     } finally {
       setSaving(false);
     }
-  };
+  }, [form, phd, id]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [dirty]);
+
+  useEffect(() => {
+    if (!dirty || !isStaff) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (!saving) void handleSaveProfile();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [dirty, isStaff, saving, handleSaveProfile]);
 
   const handleSaveSupervisions = async () => {
     setSaving(true);
@@ -492,9 +539,10 @@ export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: Ap
           {!isOwnerPhd && (
             <button
               type="button"
-              onClick={() => navigate('/ncs')}
-              className="w-8 h-8 rounded-md border border-slate-200 bg-white hover:bg-slate-50 inline-flex items-center justify-center text-slate-600 cursor-pointer shrink-0"
+              onClick={() => (window.history.state?.idx > 0 ? navigate(-1) : navigate('/ncs'))}
+              className="no-print w-8 h-8 rounded-md border border-slate-200 bg-white hover:bg-slate-50 inline-flex items-center justify-center text-slate-600 cursor-pointer shrink-0"
               title="Quay lại danh sách"
+              aria-label="Quay lại danh sách nghiên cứu sinh"
             >
               <ArrowLeft size={15} />
             </button>
@@ -655,7 +703,7 @@ export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: Ap
         </div>
       </div>
 
-      <UnderlineTabs<DetailTab> value={tab} onChange={setTab} items={tabItems} />
+      <UnderlineTabs<DetailTab> value={tab} onChange={handleTabChange} items={tabItems} />
 
       {/* TAB 1: HỒ SƠ & TUYỂN SINH */}
       {tab === 'general' && (
@@ -1729,6 +1777,8 @@ export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: Ap
                             })
                           }
                           className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                          title="Xóa tài liệu"
+                          aria-label={`Xóa tài liệu ${d.title}`}
                         >
                           <Trash2 size={13} />
                         </button>
@@ -1740,6 +1790,40 @@ export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: Ap
             </div>
           </SectionBlock>
         </Panel>
+      )}
+
+      {dirty && isStaff && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="no-print sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-white/95 backdrop-blur px-4 py-2.5 shadow-lg"
+        >
+          <div className="flex items-center gap-2 text-xs font-medium text-amber-900">
+            <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
+            <span>Có thay đổi chưa lưu trên hồ sơ NCS.</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={saving}
+              onClick={() => hydrateFromDetail(phd)}
+            >
+              Hủy thay đổi
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              leadingIcon={<Save size={13} />}
+              disabled={saving}
+              onClick={handleSaveProfile}
+            >
+              {saving ? 'Đang lưu...' : 'Lưu thay đổi (Ctrl+S)'}
+            </Button>
+          </div>
+        </div>
       )}
 
       <ConfirmDialog

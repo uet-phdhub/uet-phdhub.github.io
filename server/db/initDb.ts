@@ -1,6 +1,8 @@
 import { DEFAULT_REGULATION_3638_CONFIG } from '../../shared/regulation3638';
 import { ADMIN_EMAIL } from '../config';
 import { createDatabaseClient, db, setDb } from '../db';
+import { invalidateUserCache } from '../middlewares/auth';
+import { clearRegulationConfigCache } from '../services/settings';
 
 export const V1_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS faculties (
@@ -527,6 +529,10 @@ CREATE INDEX IF NOT EXISTS idx_payment_items_batch ON payment_items(batch_id);
 CREATE INDEX IF NOT EXISTS idx_payment_items_source ON payment_items(source_type, source_id);
 CREATE INDEX IF NOT EXISTS idx_secret_access_created ON secret_access_logs(id DESC);
 CREATE INDEX IF NOT EXISTS idx_auth_events_created ON auth_events(id DESC);
+CREATE INDEX IF NOT EXISTS idx_auth_events_email ON auth_events(email, id DESC);
+CREATE INDEX IF NOT EXISTS idx_progress_reports_phd ON phd_progress_reports(phd_student_id, report_date DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_actor ON audit_logs(actor_user_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_phd_students_completed ON phd_students(is_completed, id DESC);
 `;
 
 export const DEFAULT_UET_FACULTIES = [
@@ -602,7 +608,7 @@ export const DEFAULT_EMAIL_TEMPLATES = [
   },
 ];
 
-const CURRENT_SCHEMA_VERSION = 'v2.2.1';
+const CURRENT_SCHEMA_VERSION = 'v2.4.0';
 
 const COLUMN_MIGRATIONS: Record<string, Array<[string, string]>> = {
   users: [
@@ -650,6 +656,8 @@ const COLUMN_MIGRATIONS: Record<string, Array<[string, string]>> = {
 export async function initDb(overrideUrl?: string) {
   const { client, provider } = createDatabaseClient(overrideUrl);
   setDb(client, provider);
+  invalidateUserCache();
+  clearRegulationConfigCache();
 
   // Fast-path for cold starts on already-migrated live Cloudflare D1 / Turso databases:
   // avoids ~45 sequential HTTP roundtrips before Express binds PORT on Render Free tier.

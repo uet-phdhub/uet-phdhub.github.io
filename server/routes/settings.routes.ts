@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { evaluatePhdPublications, mergeRegulationConfig } from '../../shared/regulation3638';
 import { activeDbProvider, db } from '../db';
-import { authenticateToken, isAdminOrStaff, requirePermission, requireRoles } from '../middlewares/auth';
+import { authenticateToken, invalidateUserCache, isAdminOrStaff, requirePermission, requireRoles } from '../middlewares/auth';
 import { recordAudit, recordAuthEvent, recordSecretAccess } from '../services/audit';
 import {
   cleanupOrphanStorageDocuments,
@@ -10,11 +10,14 @@ import {
 } from '../services/backup';
 import { createNotification, emailDailySendCap, emailSentTodayCount, getActiveEmailProvider } from '../services/email';
 import {
+  clearCatalogsCache,
+  getCachedCatalogs,
   getRegulationConfig,
   getSystemBannerConfig,
   renderEmailTemplate,
   saveRegulationConfig,
   saveSystemBannerConfig,
+  setCachedCatalogs,
 } from '../services/settings';
 import { getR2Config, listBackupObjects, streamBackupObject } from '../services/storage';
 import type { AuthedRequest } from '../types';
@@ -22,6 +25,10 @@ import type { AuthedRequest } from '../types';
 export const settingsRouter = Router();
 
 settingsRouter.get('/api/catalogs', authenticateToken, async (_req, res) => {
+  const cached = getCachedCatalogs();
+  if (cached) {
+    return res.json(cached);
+  }
   const [facs, majors, regulationConfig, regVersions, cohorts, systemBanner] = await Promise.all([
     db.execute('SELECT * FROM faculties ORDER BY id ASC'),
     db.execute(`
@@ -41,7 +48,7 @@ settingsRouter.get('/api/catalogs', authenticateToken, async (_req, res) => {
     getSystemBannerConfig(),
   ]);
 
-  res.json({
+  const payload = {
     faculties: facs.rows,
     majors: majors.rows,
     regulationConfig,
@@ -57,7 +64,9 @@ settingsRouter.get('/api/catalogs', authenticateToken, async (_req, res) => {
     })),
     cohorts: cohorts.rows,
     systemBanner,
-  });
+  };
+  setCachedCatalogs(payload);
+  res.json(payload);
 });
 
 /* ==================== REGULATION 3638 & VERSIONS ==================== */
@@ -102,6 +111,7 @@ settingsRouter.post('/api/settings/regulation-versions', authenticateToken, requ
       await saveRegulationConfig(merged);
     }
     await recordAudit(req.user, 'create_regulation_version', 'regulation_versions', Number(ins.lastInsertRowid), `Tạo phiên bản quy chế ${code}`);
+    clearCatalogsCache();
     const created = (await db.execute({ sql: 'SELECT * FROM regulation_versions WHERE id = ?', args: [Number(ins.lastInsertRowid)] })).rows[0] as any;
     res.status(201).json({ ...created, config: merged });
   } catch (err: any) {
@@ -147,6 +157,7 @@ settingsRouter.put('/api/settings/regulation-versions/:id', authenticateToken, r
     await saveRegulationConfig(merged);
   }
   await recordAudit(req.user, 'update_regulation_version', 'regulation_versions', id, `Cập nhật phiên bản quy chế ${existing.code}`);
+  clearCatalogsCache();
   const updated = (await db.execute({ sql: 'SELECT * FROM regulation_versions WHERE id = ?', args: [id] })).rows[0] as any;
   res.json({ ...updated, config: merged });
 });
@@ -230,6 +241,7 @@ settingsRouter.post('/api/settings/cohorts', authenticateToken, requirePermissio
       ],
     });
     await recordAudit(req.user, 'create_cohort', 'cohorts', Number(ins.lastInsertRowid), `Thêm khóa tuyển sinh ${b.code}`);
+    clearCatalogsCache();
     const created = (await db.execute({ sql: 'SELECT * FROM cohorts WHERE id = ?', args: [Number(ins.lastInsertRowid)] })).rows[0];
     res.status(201).json(created);
   } catch (err: any) {
@@ -261,6 +273,7 @@ settingsRouter.put('/api/settings/cohorts/:id', authenticateToken, requirePermis
       id,
     ],
   });
+  clearCatalogsCache();
   const updated = (await db.execute({ sql: 'SELECT * FROM cohorts WHERE id = ?', args: [id] })).rows[0];
   res.json(updated);
 });
@@ -275,6 +288,7 @@ settingsRouter.post('/api/settings/faculties', authenticateToken, requirePermiss
       sql: 'INSERT INTO faculties (code, name, short_name, active) VALUES (?, ?, ?, 1)',
       args: [String(code).trim().toUpperCase(), String(name).trim(), String(short_name).trim()],
     });
+    clearCatalogsCache();
     const created = (await db.execute({ sql: 'SELECT * FROM faculties WHERE id = ?', args: [Number(ins.lastInsertRowid)] })).rows[0];
     res.status(201).json(created);
   } catch (err: any) {
@@ -297,6 +311,7 @@ settingsRouter.put('/api/settings/faculties/:id', authenticateToken, requirePerm
       id,
     ],
   });
+  clearCatalogsCache();
   const updated = (await db.execute({ sql: 'SELECT * FROM faculties WHERE id = ?', args: [id] })).rows[0];
   res.json(updated);
 });
@@ -309,6 +324,7 @@ settingsRouter.post('/api/settings/majors', authenticateToken, requirePermission
       sql: 'INSERT INTO majors (code, name, faculty_id, active) VALUES (?, ?, ?, 1)',
       args: [String(code).trim(), String(name).trim(), Number(faculty_id)],
     });
+    clearCatalogsCache();
     const created = (await db.execute({ sql: 'SELECT * FROM majors WHERE id = ?', args: [Number(ins.lastInsertRowid)] })).rows[0];
     res.status(201).json(created);
   } catch (err: any) {
@@ -326,6 +342,7 @@ settingsRouter.put('/api/settings/majors/:id', authenticateToken, requirePermiss
     sql: 'UPDATE majors SET name = ?, active = ? WHERE id = ?',
     args: [String(b.name ?? existing.name).trim(), b.active !== undefined ? (b.active ? 1 : 0) : existing.active, id],
   });
+  clearCatalogsCache();
   const updated = (await db.execute({ sql: 'SELECT * FROM majors WHERE id = ?', args: [id] })).rows[0];
   res.json(updated);
 });
@@ -436,6 +453,7 @@ settingsRouter.put('/api/settings/users/quick-link-email', authenticateToken, re
         sql: "UPDATE users SET phd_student_id = ?, updated_at = datetime('now', '+7 hours') WHERE lower(email) = ?",
         args: [targetId, email],
       });
+      invalidateUserCache();
       await recordAudit(req.user, 'quick_link_email', 'phd_student', targetId, `Gán email ${email} cho NCS ${target.full_name} (${target.phd_code})`);
       return res.json({ ok: true, target_type: targetType, target_id: targetId, email });
     } else {
@@ -452,6 +470,7 @@ settingsRouter.put('/api/settings/users/quick-link-email', authenticateToken, re
         sql: "UPDATE users SET scientist_id = ?, is_supervisor = 1, updated_at = datetime('now', '+7 hours') WHERE lower(email) = ?",
         args: [targetId, email],
       });
+      invalidateUserCache();
       await recordAudit(req.user, 'quick_link_email', 'scientist', targetId, `Gán email ${email} cho ${target.title_display || ''} ${target.full_name}`.trim());
       return res.json({ ok: true, target_type: targetType, target_id: targetId, email });
     }
@@ -484,6 +503,7 @@ settingsRouter.put('/api/settings/users/:id', authenticateToken, requirePermissi
           WHERE id = ?`,
     args: [String(b.name ?? existing.name).trim(), role, isSupervisor, scientistId, active, expiresAt, bumpTv, id],
   });
+  invalidateUserCache(id);
   await recordAudit(
     req.user,
     'update_user',
@@ -506,6 +526,7 @@ settingsRouter.post('/api/settings/users/:id/revoke-sessions', authenticateToken
     sql: "UPDATE users SET token_version = ?, updated_at = datetime('now', '+7 hours') WHERE id = ?",
     args: [nextTv, id],
   });
+  invalidateUserCache(id);
   await recordAudit(req.user, 'revoke_sessions', 'users', id, `Thu hồi toàn bộ phiên đăng nhập của ${existing.email}`);
   await recordAuthEvent(existing.email, 'session_revoked', `Thu hồi bởi ${req.user!.email}`, req);
   res.json({ ok: true, token_version: nextTv });

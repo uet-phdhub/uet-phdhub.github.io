@@ -2,6 +2,7 @@ import cors from 'cors';
 import express from 'express';
 import { join } from 'path';
 import { createCorsOptions, getAllowedOrigins, isCorsAllowed } from './middlewares/cors';
+import { createRateLimiter, gzipCompression, requestObservability, securityHeaders } from './middlewares/security';
 import { authRouter } from './routes/auth.routes';
 import { dashboardRouter } from './routes/dashboard.routes';
 import { documentsRouter } from './routes/documents.routes';
@@ -44,7 +45,11 @@ function wrapRouterAsync(router: express.Router): express.Router {
 
 export async function createApp(options: { vite?: boolean } = {}) {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  app.use(requestObservability);
+  app.use(securityHeaders);
 
   const allowedOrigins = getAllowedOrigins();
   const corsOptions = createCorsOptions();
@@ -59,7 +64,21 @@ export async function createApp(options: { vite?: boolean } = {}) {
     next();
   });
 
+  app.use(gzipCompression);
   app.use(express.json({ limit: '5mb' }));
+
+  // Sliding-window rate limits protecting public auth/onboarding and external DOI lookup
+  const authLimiter = createRateLimiter({ windowMs: 60_000, max: 20 });
+  const claimLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 10,
+    message: 'Bạn đã gửi quá nhiều yêu cầu tra cứu/liên kết hồ sơ. Vui lòng thử lại sau 1 phút.',
+  });
+  const doiLimiter = createRateLimiter({ windowMs: 60_000, max: 30 });
+
+  app.use('/api/auth/google', authLimiter);
+  app.use('/api/auth/claim-profile', claimLimiter);
+  app.use('/api/publications/lookup-doi', doiLimiter);
 
   for (const r of [
     healthRouter,

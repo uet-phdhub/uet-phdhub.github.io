@@ -537,7 +537,13 @@ export function ProfilePage({
                           <div className="mono font-medium text-slate-800 mt-0.5">{maskSecret(sciForm.cccd)}</div>
                         </div>
                         {sciForm.cccd && (
-                          <button type="button" onClick={() => copyValue(sciForm.cccd, 'CCCD')} className="text-slate-400 hover:text-[#034ea1] cursor-pointer p-1">
+                          <button
+                            type="button"
+                            onClick={() => copyValue(sciForm.cccd, 'CCCD')}
+                            className="text-slate-400 hover:text-[#034ea1] cursor-pointer p-1"
+                            aria-label="Sao chép CCCD"
+                            title="Sao chép CCCD"
+                          >
                             <Copy size={13} />
                           </button>
                         )}
@@ -548,7 +554,13 @@ export function ProfilePage({
                           <div className="mono font-medium text-slate-800 mt-0.5">{maskSecret(sciForm.tax_code)}</div>
                         </div>
                         {sciForm.tax_code && (
-                          <button type="button" onClick={() => copyValue(sciForm.tax_code, 'MST')} className="text-slate-400 hover:text-[#034ea1] cursor-pointer p-1">
+                          <button
+                            type="button"
+                            onClick={() => copyValue(sciForm.tax_code, 'MST')}
+                            className="text-slate-400 hover:text-[#034ea1] cursor-pointer p-1"
+                            aria-label="Sao chép mã số thuế"
+                            title="Sao chép mã số thuế"
+                          >
                             <Copy size={13} />
                           </button>
                         )}
@@ -559,7 +571,13 @@ export function ProfilePage({
                           <div className="mono font-medium text-slate-800 mt-0.5">{maskSecret(sciForm.bank_account)}</div>
                         </div>
                         {sciForm.bank_account && (
-                          <button type="button" onClick={() => copyValue(sciForm.bank_account, 'STK')} className="text-slate-400 hover:text-[#034ea1] cursor-pointer p-1">
+                          <button
+                            type="button"
+                            onClick={() => copyValue(sciForm.bank_account, 'STK')}
+                            className="text-slate-400 hover:text-[#034ea1] cursor-pointer p-1"
+                            aria-label="Sao chép số tài khoản"
+                            title="Sao chép số tài khoản"
+                          >
                             <Copy size={13} />
                           </button>
                         )}

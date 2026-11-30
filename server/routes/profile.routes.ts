@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { COMMITTEE_MEMBER_ROLE_LABELS } from '../../shared/regulation3638';
 import type { UserNotificationPrefs } from '../../shared/types';
 import { db } from '../db';
-import { authenticateToken, isAdminOrStaff, signAuthToken } from '../middlewares/auth';
+import { authenticateToken, invalidateUserCache, isAdminOrStaff, signAuthToken } from '../middlewares/auth';
 import { recordAudit, recordAuthEvent } from '../services/audit';
 import type { AuthedRequest } from '../types';
 import { loadEnrichedPhdDetail } from './phd.routes';
@@ -284,6 +284,7 @@ profileRouter.put('/api/profile/me', authenticateToken, async (req: AuthedReques
   }
 
   await recordAudit(user, 'update_own_profile', 'users', user.id, `Người dùng ${user.email} cập nhật hồ sơ cá nhân`);
+  invalidateUserCache(user.id);
   res.json({ ok: true, name: nextName });
 });
 
@@ -293,6 +294,7 @@ profileRouter.post('/api/profile/revoke-other-sessions', authenticateToken, asyn
     sql: "UPDATE users SET token_version = COALESCE(token_version, 1) + 1, updated_at = datetime('now', '+7 hours') WHERE id = ?",
     args: [user.id],
   });
+  invalidateUserCache(user.id);
   const row = (await db.execute({ sql: 'SELECT token_version FROM users WHERE id = ?', args: [user.id] })).rows[0] as any;
   const newTv = Number(row?.token_version || 1);
   const freshToken = signAuthToken({ id: user.id, email: user.email, role: user.role, token_version: newTv });

@@ -313,6 +313,9 @@ scientistsRouter.put('/api/scientists/:id', authenticateToken, async (req: Authe
   if (!existing) return res.status(404).json({ error: 'Không tìm thấy hồ sơ Cán bộ.' });
 
   const b = req.body || {};
+  if (b.expectedRevision !== undefined && Number(b.expectedRevision) !== Number(existing.revision || 1)) {
+    return res.status(409).json({ error: 'Hồ sơ Cán bộ vừa được người khác cập nhật. Vui lòng tải lại trước khi lưu.' });
+  }
   const rank = b.academic_rank !== undefined ? String(b.academic_rank).trim() : existing.academic_rank;
   const degree = b.academic_degree !== undefined ? String(b.academic_degree).trim() : existing.academic_degree;
   const titleDisplay = b.title_display !== undefined ? String(b.title_display).trim() : formatTitleDisplay(rank, degree);
@@ -327,7 +330,7 @@ scientistsRouter.put('/api/scientists/:id', authenticateToken, async (req: Authe
                   is_supervisor = ?, is_seminar_member = ?, is_independent_reviewer = ?, is_defense_council_member = ?,
                   supervisor_eligible_roles = ?, special_quota_approved = ?, special_quota_limit = ?,
                   special_quota_reason = ?, special_quota_decision = ?, has_major_grant_scholarship = ?,
-                  notes = ?, updated_at = datetime('now', '+7 hours')
+                  notes = ?, revision = COALESCE(revision, 1) + 1, updated_at = datetime('now', '+7 hours')
               WHERE id = ?`,
         args: [
           String(b.full_name ?? existing.full_name).trim(),
