@@ -42,6 +42,15 @@ export function SettingsPage({
   const [scientists, setScientists] = useState<any[]>([]);
   const [authEvents, setAuthEvents] = useState<any[]>([]);
   const [newUser, setNewUser] = useState({ email: '', name: '', role: 'admin', scientist_id: '', expires_at: '' });
+  const [unlinkedData, setUnlinkedData] = useState<{
+    counts: { unlinkedActivePhds: number; unlinkedScientists: number; neverLoggedInUsers: number };
+    unlinkedPhds: any[];
+    unlinkedScientists: any[];
+    neverLoggedInUsers: any[];
+  } | null>(null);
+  const [unlinkedView, setUnlinkedView] = useState<'phd' | 'scientist'>('phd');
+  const [quickEmails, setQuickEmails] = useState<Record<string, string>>({});
+  const [linkingKey, setLinkingKey] = useState<string | null>(null);
 
   // Email Templates
   const [templates, setTemplates] = useState<EmailTemplateItem[]>([]);
@@ -101,6 +110,7 @@ export function SettingsPage({
       apiFetch<{ items: any[] }>('/api/settings/users').then((d) => setUsers(d.items || [])).catch(() => {});
       apiFetch<{ items: any[] }>('/api/scientists?listType=all').then((d) => setScientists(d.items || [])).catch(() => {});
       apiFetch<{ items: any[] }>('/api/settings/auth-events').then((d) => setAuthEvents(d.items || [])).catch(() => {});
+      apiFetch<any>('/api/settings/users/unlinked').then((d) => setUnlinkedData(d)).catch(() => {});
     } else if (tab === 'templates') {
       apiFetch<{ items: EmailTemplateItem[] }>('/api/settings/email-templates')
         .then((d) => {
@@ -605,6 +615,118 @@ export function SettingsPage({
               </table>
             </div>
           </Panel>
+
+          {unlinkedData && (
+            <Panel className="overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-sm font-semibold text-slate-900">Hồ sơ chưa gắn Email</h2>
+                  <Tag tone="warning">NCS đang học: {unlinkedData.counts.unlinkedActivePhds}</Tag>
+                  <Tag tone="neutral">Nhà khoa học: {unlinkedData.counts.unlinkedScientists}</Tag>
+                  <Tag tone="info">Chưa đăng nhập: {unlinkedData.counts.neverLoggedInUsers}</Tag>
+                </div>
+                <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-md text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setUnlinkedView('phd')}
+                    className={`px-2.5 py-1 rounded cursor-pointer font-medium ${
+                      unlinkedView === 'phd' ? 'bg-white text-[#034ea1] shadow-xs' : 'text-slate-600'
+                    }`}
+                  >
+                    NCS ({unlinkedData.counts.unlinkedActivePhds})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setUnlinkedView('scientist')}
+                    className={`px-2.5 py-1 rounded cursor-pointer font-medium ${
+                      unlinkedView === 'scientist' ? 'bg-white text-[#034ea1] shadow-xs' : 'text-slate-600'
+                    }`}
+                  >
+                    Cán bộ ({unlinkedData.counts.unlinkedScientists})
+                  </button>
+                </div>
+              </div>
+              <div className="overflow-x-auto max-h-[300px]">
+                <table className="uet-table">
+                  <thead>
+                    <tr>
+                      <th className="px-5 py-2">{unlinkedView === 'phd' ? 'Nghiên cứu sinh' : 'Cán bộ / Nhà khoa học'}</th>
+                      <th className="px-3 py-2">{unlinkedView === 'phd' ? 'Khóa / Ngành' : 'Đơn vị công tác'}</th>
+                      <th className="px-5 py-2 text-right">Gán nhanh Email</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(unlinkedView === 'phd' ? unlinkedData.unlinkedPhds : unlinkedData.unlinkedScientists).length === 0 ? (
+                      <tr>
+                        <td colSpan={3} className="px-5 py-6 text-center text-xs text-emerald-700">
+                          Tất cả hồ sơ trong nhóm này đã có email.
+                        </td>
+                      </tr>
+                    ) : (
+                      (unlinkedView === 'phd' ? unlinkedData.unlinkedPhds : unlinkedData.unlinkedScientists).map((row: any) => {
+                        const targetType = unlinkedView === 'phd' ? 'phd_student' : 'scientist';
+                        const key = `${targetType}-${row.id}`;
+                        return (
+                          <tr key={key}>
+                            <td className="px-5 py-2 text-xs">
+                              <div className="font-medium text-slate-900">
+                                {unlinkedView === 'phd' ? row.full_name : `${row.title_display ? row.title_display + ' ' : ''}${row.full_name}`}
+                              </div>
+                              {unlinkedView === 'phd' && <div className="mono text-[11px] text-[#034ea1]">{row.phd_code}</div>}
+                            </td>
+                            <td className="px-3 py-2 text-xs text-slate-500">
+                              {unlinkedView === 'phd' ? [row.cohort, row.major_name].filter(Boolean).join(' · ') : row.work_unit || '—'}
+                            </td>
+                            <td className="px-5 py-2">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <input
+                                  type="email"
+                                  className="!w-52 !h-7 text-xs"
+                                  placeholder="ten@vnu.edu.vn"
+                                  value={quickEmails[key] || ''}
+                                  onChange={(e) => setQuickEmails((prev) => ({ ...prev, [key]: e.target.value }))}
+                                />
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={linkingKey === key || !String(quickEmails[key] || '').trim()}
+                                  onClick={async () => {
+                                    const email = String(quickEmails[key] || '').trim();
+                                    if (!email) return;
+                                    setLinkingKey(key);
+                                    try {
+                                      await apiFetch('/api/settings/users/quick-link-email', {
+                                        method: 'PUT',
+                                        body: JSON.stringify({ target_type: targetType, target_id: row.id, email }),
+                                      });
+                                      toast.success(`Đã gán ${email}.`);
+                                      setQuickEmails((prev) => {
+                                        const next = { ...prev };
+                                        delete next[key];
+                                        return next;
+                                      });
+                                      const fresh = await apiFetch<any>('/api/settings/users/unlinked');
+                                      setUnlinkedData(fresh);
+                                    } catch (err: any) {
+                                      toast.error(err.message);
+                                    } finally {
+                                      setLinkingKey(null);
+                                    }
+                                  }}
+                                >
+                                  Gán
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </Panel>
+          )}
 
           <Panel className="overflow-hidden">
             <div className="px-5 py-3 border-b border-slate-200 font-display text-sm font-semibold text-slate-900">

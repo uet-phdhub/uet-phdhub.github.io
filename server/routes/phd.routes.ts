@@ -358,7 +358,8 @@ phdRouter.get('/api/phd-students/:id', authenticateToken, async (req: AuthedRequ
 });
 
 const PHD_MUTABLE_FIELDS = [
-  'phd_code', 'cccd_passport', 'full_name', 'dob', 'birth_place', 'gender', 'email', 'phone', 'faculty_id', 'major_id', 'cohort', 'cohort_id', 'regulation_version_id',
+  'phd_code', 'cccd_passport', 'full_name', 'dob', 'birth_place', 'gender', 'email', 'secondary_email', 'phone',
+  'google_scholar_url', 'orcid', 'research_bio', 'faculty_id', 'major_id', 'cohort', 'cohort_id', 'regulation_version_id',
   'work_unit', 'admission_category', 'entrance_foreign_language', 'graduated_major_applied',
   'supplementary_courses', 'degree_verification_status', 'degree_verification_note',
   'enrollment_date', 'admission_decision_no', 'admission_decision_date',

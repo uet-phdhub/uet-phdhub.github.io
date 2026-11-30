@@ -124,6 +124,13 @@ export interface PublicationInput {
   notes?: string;
 }
 
+export interface UserNotificationPrefs {
+  deadline_email: boolean;
+  request_email: boolean;
+  progress_cycle_email: boolean;
+  system_email: boolean;
+}
+
 export interface AuthUser {
   id: number;
   email: string;
@@ -134,6 +141,12 @@ export interface AuthUser {
   scientist_id?: number | null;
   phd_student_id?: number | null;
   token_version?: number;
+  job_title?: string;
+  department?: string;
+  phone?: string;
+  secondary_email?: string;
+  signature_text?: string;
+  notification_prefs?: UserNotificationPrefs;
   permissions?: PermissionCode[];
 }
 
@@ -196,7 +209,9 @@ export type ChangeRequestType =
   | 'deferral'
   | 'topic_change'
   | 'supervisor_change'
-  | 'special_quota';
+  | 'special_quota'
+  | 'profile_correction'
+  | 'account_claim';
 
 export type ChangeRequestStatus =
   | 'submitted'

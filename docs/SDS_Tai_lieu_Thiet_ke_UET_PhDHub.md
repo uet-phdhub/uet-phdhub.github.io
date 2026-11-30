@@ -1,6 +1,6 @@
 # TÀI LIỆU THIẾT KẾ HỆ THỐNG (SDS)
 ## Hệ thống Quản lý Nghiên cứu sinh — UET PhDHub
-**Phiên bản tài liệu:** 2.1 (Đồng bộ với `SRS_Tai_lieu_Yeu_cau_UET_PhDHub.md` v2.1 — Mở rộng lược đồ `"DL gốc đang dùng"`, tách hệ số Quota/Giờ chuẩn, Multi-sheet Importer & Báo cáo `"TK quy mo"` / `"TK số lượng HD LATS"`)  
+**Phiên bản tài liệu:** 2.2 (Đồng bộ với `SRS_Tai_lieu_Yeu_cau_UET_PhDHub.md` v2.2 — Mở rộng `"DL gốc đang dùng"`, tách hệ số Quota/Giờ chuẩn, Multi-sheet Importer, Hồ sơ người dùng `/profile`, Cổng NCS `/me` & Claim Profile)  
 **Hạ tầng vận hành thực tế:** GitHub Pages (`https://uet-phdhub.github.io`) · Render.com Singapore (`https://uet-phdhub-api.onrender.com`) · Cloudflare D1 (`uet-phdhub-db`, APAC) · Cloudflare R2 (`uet-phdhub-documents`, APAC)  
 
 ---
@@ -271,6 +271,22 @@ erDiagram
    - `GET /api/excel/export/training-scale`: xuất Báo cáo Quy mô đào tạo `"TK quy mo"` (Khoa / Ngành × Khóa × 4 chỉ tiêu).
    - `GET /api/excel/export/supervisor-load`: xuất Báo cáo `"TK số lượng HD LATS"` (Khoa → CBHD → Độc lập / Chính / Phụ / Đồng HD kèm danh sách `NCS, Khóa`, Tổng Quota & Giờ chuẩn).
    - `GET /api/excel/export/supervisor-quota` & `GET /api/excel/export/scientists`: xuất bảng kê Quota & Cán bộ đầy đủ Google Scholar, Ngày cấp CCCD/MST.
+
+### 3.6. Thiết kế Hồ sơ Người dùng, Hiệu đính Pháp lý & Claim Profile (v2.2)
+- **Mở rộng CSDL an toàn (`ensureColumn`)**:
+  - `users`: thêm `job_title`, `department`, `phone`, `secondary_email`, `signature_text`, `notification_prefs_json`, `managed_faculty_id`.
+  - `phd_students`: thêm `secondary_email`, `google_scholar_url`, `orcid`, `research_bio`.
+  - `scientists`: thêm `orcid`, `research_bio`.
+- **API Hồ sơ tự phục vụ (`server/routes/profile.routes.ts`)**:
+  - `GET /api/profile/me`: trả đầy đủ hồ sơ tài khoản, `completeness` checklist, 10 `auth_events` gần nhất, hồ sơ liên kết (`phdProfile` / `scientistProfile`), và (với CBHD) lịch sử tham gia HĐ Seminar/LATS + lịch sử dòng thanh toán thuộc các đợt `confirmed`/`paid` (ẩn tên/mã NCS cho dòng PBĐL).
+  - `PUT /api/profile/me`: chỉ cho phép ghi danh sách trường liên hệ/học thuật whitelisted theo từng vai trò (tuyệt đối từ chối ghi các trường pháp lý của NCS như `dob`, `cccd_passport`, `phd_code`, `study_status`!), đồng thời ghi `audit_logs`.
+  - `POST /api/profile/revoke-other-sessions`: tăng `token_version = token_version + 1`, xóa cache auth và cấp lại JWT mới cho phiên hiện tại để đăng xuất toàn bộ thiết bị khác tức thì.
+- **API Gắn hồ sơ (`Claim Profile` — `server/routes/auth.routes.ts`)**:
+  - Khi email `@vnu.edu.vn` chưa có trong whitelist đăng nhập Google, server trả `403` kèm `canClaimProfile: true` và `claimToken` (JWT ngắn hạn 15 phút ký riêng mục đích `claim`).
+  - `POST /api/auth/claim-profile/candidates` & `POST /api/auth/claim-profile`: xác thực `claimToken`, chỉ trả danh sách rút gọn (không lộ CCCD/SĐT) các hồ sơ `scientists` / `phd_students` chưa có email, và tạo bản ghi `change_requests (request_type = 'account_claim')`.
+- **Tác động tự động khi Admin duyệt (`server/routes/requests.routes.ts`)**:
+  - `profile_correction`: áp dụng chỉ các trường cho phép hiệu đính (Họ tên, Ngày sinh, Nơi sinh, CCCD, Học hàm/Học vị, Năm công nhận...) và tự tính lại `title_display` nếu là CBHD.
+  - `account_claim`: tự động điền `email` vào `scientists` hoặc `phd_students` được chọn và upsert tài khoản `users` liên kết sẵn `scientist_id` / `phd_student_id`.
 
 ---
 

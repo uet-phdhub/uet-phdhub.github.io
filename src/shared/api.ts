@@ -2,9 +2,11 @@ import { API_BASE } from './config';
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  data?: any;
+  constructor(status: number, message: string, data?: any) {
     super(message);
     this.status = status;
+    this.data = data;
   }
 }
 
@@ -30,14 +32,15 @@ export async function apiFetch<T = any>(path: string, options: RequestInit = {})
   const contentType = res.headers.get('content-type') || '';
   if (!res.ok) {
     let message = `Yêu cầu thất bại (${res.status})`;
+    let data: any = undefined;
     if (contentType.includes('application/json')) {
-      const data = await res.json().catch(() => ({}));
+      data = await res.json().catch(() => ({}));
       message = data.error || data.message || message;
     } else {
       const text = await res.text().catch(() => '');
       if (text) message = text.slice(0, 300);
     }
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, message, data);
   }
 
   if (contentType.includes('application/json')) {

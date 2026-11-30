@@ -15,7 +15,24 @@ const TYPE_OPTIONS: Array<{ value: ChangeRequestType; label: string }> = [
   { value: 'topic_change', label: 'Điều chỉnh tên đề tài LATS' },
   { value: 'supervisor_change', label: 'Thay đổi Cán bộ hướng dẫn' },
   { value: 'special_quota', label: 'Đề nghị tăng định mức CBHD (Quota)' },
+  { value: 'profile_correction', label: 'Đề xuất hiệu đính thông tin hồ sơ' },
 ];
+
+const CORRECTION_FIELD_LABELS: Record<string, string> = {
+  full_name: 'Họ và tên',
+  dob: 'Ngày sinh',
+  birth_place: 'Nơi sinh',
+  gender: 'Giới tính',
+  cccd_passport: 'CCCD / Hộ chiếu',
+  admission_category: 'Đối tượng',
+  entrance_foreign_language: 'Ngoại ngữ đầu vào',
+  output_foreign_language: 'CĐR Ngoại ngữ',
+  graduated_major_applied: 'Ngành tốt nghiệp',
+  dissertation_title: 'Tên đề tài',
+  academic_rank: 'Học hàm',
+  academic_degree: 'Học vị',
+  recognition_year: 'Năm công nhận',
+};
 
 function reqStatusTone(st: string): StatusTone {
   if (st === 'approved') return 'success';
@@ -316,7 +333,12 @@ export function RequestsPage({ user, onChanged }: { user: AuthUser; onChanged: (
                     >
                       <td className="px-4 py-3 font-medium text-slate-900">{r.typeLabel}</td>
                       <td className="px-3 py-3 text-xs">
-                        {r.phd_code ? (
+                        {r.request_type === 'account_claim' ? (
+                          <div>
+                            <div className="font-medium text-slate-800">{r.payload?.target_label || 'Hồ sơ liên kết'}</div>
+                            <div className="mono text-[11px] text-[#034ea1]">{r.payload?.email || '—'}</div>
+                          </div>
+                        ) : r.phd_code ? (
                           <div>
                             <div className="font-medium text-slate-800">{r.phd_name}</div>
                             <div className="mono text-[11px] text-[#034ea1]">{r.phd_code}</div>
@@ -465,9 +487,11 @@ export function RequestsPage({ user, onChanged }: { user: AuthUser; onChanged: (
         title={selectedReq?.typeLabel}
         subtitle={
           selectedReq
-            ? selectedReq.phd_code
-              ? `${selectedReq.phd_code} · ${selectedReq.phd_name}`
-              : `${selectedReq.scientist_title || ''} ${selectedReq.scientist_name || ''}`
+            ? selectedReq.request_type === 'account_claim'
+              ? `${selectedReq.payload?.email || ''} → ${selectedReq.payload?.target_label || ''}`
+              : selectedReq.phd_code
+                ? `${selectedReq.phd_code} · ${selectedReq.phd_name}`
+                : `${selectedReq.scientist_title || ''} ${selectedReq.scientist_name || ''}`
             : undefined
         }
       >
@@ -481,12 +505,40 @@ export function RequestsPage({ user, onChanged }: { user: AuthUser; onChanged: (
             <div className="border border-slate-200 rounded-lg divide-y divide-slate-100">
               <div className="px-3.5 py-2.5">
                 <div className="text-[11px] text-slate-400">Người gửi</div>
-                <div className="font-medium text-slate-800 mt-0.5">{selectedReq.created_by_name} ({selectedReq.created_by_email})</div>
+                <div className="font-medium text-slate-800 mt-0.5">
+                  {selectedReq.created_by_email
+                    ? `${selectedReq.created_by_name} (${selectedReq.created_by_email})`
+                    : `${selectedReq.payload?.name || 'Người dùng @vnu.edu.vn'} (${selectedReq.payload?.email || '—'})`}
+                </div>
               </div>
               <div className="px-3.5 py-2.5">
                 <div className="text-[11px] text-slate-400">Lý do & Nội dung đề xuất</div>
                 <div className="text-slate-800 mt-0.5 leading-relaxed">{selectedReq.reason}</div>
               </div>
+              {selectedReq.request_type === 'account_claim' && (
+                <div className="px-3.5 py-2.5 bg-[#eff5fc]/50 space-y-1">
+                  <div className="text-[11px] text-[#034ea1] font-medium">Liên kết tài khoản @vnu.edu.vn</div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Email xác thực Google</span>
+                    <span className="mono font-semibold text-slate-900">{selectedReq.payload?.email}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Hồ sơ đề nghị gắn</span>
+                    <span className="font-semibold text-[#034ea1]">{selectedReq.payload?.target_label}</span>
+                  </div>
+                </div>
+              )}
+              {selectedReq.request_type === 'profile_correction' && selectedReq.payload?.fields && (
+                <div className="px-3.5 py-2.5 bg-[#eff5fc]/50 space-y-1.5">
+                  <div className="text-[11px] text-[#034ea1] font-medium">Trường đề xuất hiệu đính</div>
+                  {Object.entries(selectedReq.payload.fields).map(([k, v]) => (
+                    <div key={k} className="flex justify-between gap-2">
+                      <span className="text-slate-500">{CORRECTION_FIELD_LABELS[k] || k}</span>
+                      <span className="font-semibold text-slate-900 text-right">{String(v)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
               {selectedReq.payload?.new_standard_deadline && (
                 <div className="px-3.5 py-2.5 flex justify-between">
                   <span className="text-slate-500">Hạn chuẩn đề xuất mới</span>
@@ -614,6 +666,17 @@ export function RequestsPage({ user, onChanged }: { user: AuthUser; onChanged: (
               <Field label="Định mức trần mới đề nghị (NCS)">
                 <input type="number" value={createForm.requested_quota_limit} onChange={(e) => setCreateForm({ ...createForm, requested_quota_limit: e.target.value })} />
               </Field>
+            </>
+          ) : createForm.request_type === 'profile_correction' ? (
+            <>
+              {isStaff && (
+                <Field label="Hồ sơ Nghiên cứu sinh (tùy chọn)">
+                  <select value={createForm.phd_student_id} onChange={(e) => setCreateForm({ ...createForm, phd_student_id: e.target.value })}>
+                    <option value="">Chọn NCS (nếu hiệu đính NCS)</option>
+                    {phds.map((p) => <option key={p.id} value={p.id}>{p.phd_code} · {p.full_name}</option>)}
+                  </select>
+                </Field>
+              )}
             </>
           ) : (
             <>

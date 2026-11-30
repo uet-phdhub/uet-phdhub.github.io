@@ -247,12 +247,12 @@ scientistsRouter.post('/api/scientists', authenticateToken, requireRoles('admin'
     const ins = await db.execute({
       sql: `INSERT INTO scientists (
               full_name, academic_rank, academic_degree, title_display, recognition_year,
-              specialization, work_unit, is_internal, email, phone, google_scholar_url,
+              specialization, work_unit, is_internal, email, phone, google_scholar_url, orcid, research_bio,
               bank_account, bank_name, cccd, cccd_issue_date, tax_code, tax_code_issue_date,
               is_supervisor, is_seminar_member, is_independent_reviewer, is_defense_council_member,
               supervisor_eligible_roles, special_quota_approved, special_quota_limit,
               special_quota_reason, special_quota_decision, has_major_grant_scholarship, notes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         String(b.full_name).trim(),
         rank,
@@ -265,6 +265,8 @@ scientistsRouter.post('/api/scientists', authenticateToken, requireRoles('admin'
         email,
         String(b.phone || '').trim(),
         String(b.google_scholar_url || '').trim(),
+        String(b.orcid || '').trim(),
+        String(b.research_bio || '').trim(),
         String(b.bank_account || '').trim(),
         String(b.bank_name || '').trim(),
         String(b.cccd || '').trim(),
@@ -317,7 +319,7 @@ scientistsRouter.put('/api/scientists/:id', authenticateToken, async (req: Authe
       await db.execute({
         sql: `UPDATE scientists
               SET full_name = ?, academic_rank = ?, academic_degree = ?, title_display = ?, recognition_year = ?,
-                  specialization = ?, work_unit = ?, is_internal = ?, email = ?, phone = ?, google_scholar_url = ?,
+                  specialization = ?, work_unit = ?, is_internal = ?, email = ?, phone = ?, google_scholar_url = ?, orcid = ?, research_bio = ?,
                   bank_account = ?, bank_name = ?, cccd = ?, cccd_issue_date = ?, tax_code = ?, tax_code_issue_date = ?,
                   is_supervisor = ?, is_seminar_member = ?, is_independent_reviewer = ?, is_defense_council_member = ?,
                   supervisor_eligible_roles = ?, special_quota_approved = ?, special_quota_limit = ?,
@@ -336,6 +338,8 @@ scientistsRouter.put('/api/scientists/:id', authenticateToken, async (req: Authe
           b.email !== undefined ? (b.email ? String(b.email).trim().toLowerCase() : null) : existing.email,
           String(b.phone ?? existing.phone).trim(),
           String(b.google_scholar_url ?? existing.google_scholar_url ?? '').trim(),
+          String(b.orcid ?? existing.orcid ?? '').trim(),
+          String(b.research_bio ?? existing.research_bio ?? '').trim(),
           String(b.bank_account ?? existing.bank_account).trim(),
           String(b.bank_name ?? existing.bank_name).trim(),
           String(b.cccd ?? existing.cccd).trim(),
@@ -359,17 +363,20 @@ scientistsRouter.put('/api/scientists/:id', authenticateToken, async (req: Authe
         ],
       });
     } else {
-      // Self update by scientist (work unit, specialization, contact, scholar, bank/tax/cccd)
+      // Self update by scientist (work unit, specialization, contact, scholar, orcid, bio, bank/tax/cccd)
       await db.execute({
         sql: `UPDATE scientists
-              SET specialization = ?, work_unit = ?, phone = ?, google_scholar_url = ?, bank_account = ?, bank_name = ?,
-                  cccd = ?, cccd_issue_date = ?, tax_code = ?, tax_code_issue_date = ?, updated_at = datetime('now', '+7 hours')
+              SET specialization = ?, work_unit = ?, phone = ?, google_scholar_url = ?, orcid = ?, research_bio = ?,
+                  bank_account = ?, bank_name = ?, cccd = ?, cccd_issue_date = ?, tax_code = ?, tax_code_issue_date = ?,
+                  updated_at = datetime('now', '+7 hours')
               WHERE id = ?`,
         args: [
           String(b.specialization ?? existing.specialization).trim(),
           String(b.work_unit ?? existing.work_unit).trim(),
           String(b.phone ?? existing.phone).trim(),
           String(b.google_scholar_url ?? existing.google_scholar_url ?? '').trim(),
+          String(b.orcid ?? existing.orcid ?? '').trim(),
+          String(b.research_bio ?? existing.research_bio ?? '').trim(),
           String(b.bank_account ?? existing.bank_account).trim(),
           String(b.bank_name ?? existing.bank_name).trim(),
           String(b.cccd ?? existing.cccd).trim(),

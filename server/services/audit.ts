@@ -66,7 +66,7 @@ export async function recordSecretAccess(
 
 export async function recordAuthEvent(
   email: string,
-  eventType: 'login_success' | 'login_denied' | 'session_revoked',
+  eventType: 'login_success' | 'login_denied' | 'session_revoked' | 'self_revoke_sessions' | 'claim_requested',
   reason: string,
   req?: Request
 ) {

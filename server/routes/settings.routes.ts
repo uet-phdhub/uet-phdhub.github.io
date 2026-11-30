@@ -374,8 +374,98 @@ settingsRouter.post('/api/settings/users', authenticateToken, requirePermission(
   }
 });
 
+settingsRouter.get('/api/settings/users/unlinked', authenticateToken, requirePermission('system:manage'), async (_req, res) => {
+  const [phdCountRes, sciCountRes, neverLoginCountRes, phdRowsRes, sciRowsRes, neverLoginRowsRes] = await Promise.all([
+    db.execute("SELECT COUNT(*) as c FROM phd_students WHERE is_completed = 0 AND (email IS NULL OR trim(email) = '')"),
+    db.execute("SELECT COUNT(*) as c FROM scientists WHERE (email IS NULL OR trim(email) = '')"),
+    db.execute('SELECT COUNT(*) as c FROM users WHERE active = 1 AND last_login_at IS NULL'),
+    db.execute(`SELECT p.id, p.phd_code, p.full_name, p.cohort, p.phone, p.work_unit, m.name as major_name
+                FROM phd_students p
+                LEFT JOIN majors m ON m.id = p.major_id
+                WHERE p.is_completed = 0 AND (p.email IS NULL OR trim(p.email) = '')
+                ORDER BY p.cohort DESC, p.full_name ASC
+                LIMIT 60`),
+    db.execute(`SELECT id, full_name, title_display, work_unit, is_supervisor, is_internal, phone
+                FROM scientists
+                WHERE email IS NULL OR trim(email) = ''
+                ORDER BY is_supervisor DESC, is_internal DESC, full_name ASC
+                LIMIT 60`),
+    db.execute(`SELECT id, email, name, role, created_at
+                FROM users
+                WHERE active = 1 AND last_login_at IS NULL
+                ORDER BY id DESC
+                LIMIT 40`),
+  ]);
+
+  res.json({
+    counts: {
+      unlinkedActivePhds: Number((phdCountRes.rows[0] as any)?.c || 0),
+      unlinkedScientists: Number((sciCountRes.rows[0] as any)?.c || 0),
+      neverLoggedInUsers: Number((neverLoginCountRes.rows[0] as any)?.c || 0),
+    },
+    unlinkedPhds: phdRowsRes.rows,
+    unlinkedScientists: sciRowsRes.rows,
+    neverLoggedInUsers: neverLoginRowsRes.rows,
+  });
+});
+
+settingsRouter.put('/api/settings/users/quick-link-email', authenticateToken, requirePermission('system:manage'), async (req: AuthedRequest, res) => {
+  const targetType = String(req.body?.target_type || '').trim();
+  const targetId = Number(req.body?.target_id || 0);
+  const email = String(req.body?.email || '').trim().toLowerCase();
+
+  if (!['phd_student', 'scientist'].includes(targetType) || targetId <= 0) {
+    return res.status(400).json({ error: 'Đối tượng gán email không hợp lệ.' });
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Địa chỉ email không đúng định dạng.' });
+  }
+
+  try {
+    if (targetType === 'phd_student') {
+      const target = (await db.execute({ sql: 'SELECT id, phd_code, full_name FROM phd_students WHERE id = ?', args: [targetId] })).rows[0] as any;
+      if (!target) return res.status(404).json({ error: 'Không tìm thấy hồ sơ Nghiên cứu sinh.' });
+      const dup = (await db.execute({ sql: 'SELECT id FROM phd_students WHERE lower(email) = ? AND id != ?', args: [email, targetId] })).rows[0];
+      if (dup) return res.status(409).json({ error: 'Email này đã được gán cho một Nghiên cứu sinh khác.' });
+
+      await db.execute({
+        sql: "UPDATE phd_students SET email = ?, updated_at = datetime('now', '+7 hours') WHERE id = ?",
+        args: [email, targetId],
+      });
+      await db.execute({
+        sql: "UPDATE users SET phd_student_id = ?, updated_at = datetime('now', '+7 hours') WHERE lower(email) = ?",
+        args: [targetId, email],
+      });
+      await recordAudit(req.user, 'quick_link_email', 'phd_student', targetId, `Gán email ${email} cho NCS ${target.full_name} (${target.phd_code})`);
+      return res.json({ ok: true, target_type: targetType, target_id: targetId, email });
+    } else {
+      const target = (await db.execute({ sql: 'SELECT id, full_name, title_display FROM scientists WHERE id = ?', args: [targetId] })).rows[0] as any;
+      if (!target) return res.status(404).json({ error: 'Không tìm thấy hồ sơ Cán bộ/Nhà khoa học.' });
+      const dup = (await db.execute({ sql: 'SELECT id FROM scientists WHERE lower(email) = ? AND id != ?', args: [email, targetId] })).rows[0];
+      if (dup) return res.status(409).json({ error: 'Email này đã được gán cho một Nhà khoa học khác.' });
+
+      await db.execute({
+        sql: "UPDATE scientists SET email = ?, updated_at = datetime('now', '+7 hours') WHERE id = ?",
+        args: [email, targetId],
+      });
+      await db.execute({
+        sql: "UPDATE users SET scientist_id = ?, is_supervisor = 1, updated_at = datetime('now', '+7 hours') WHERE lower(email) = ?",
+        args: [targetId, email],
+      });
+      await recordAudit(req.user, 'quick_link_email', 'scientist', targetId, `Gán email ${email} cho ${target.title_display || ''} ${target.full_name}`.trim());
+      return res.json({ ok: true, target_type: targetType, target_id: targetId, email });
+    }
+  } catch (err: any) {
+    if (/UNIQUE/i.test(err?.message || '')) {
+      return res.status(409).json({ error: 'Email này đã tồn tại trên hệ thống.' });
+    }
+    throw err;
+  }
+});
+
 settingsRouter.put('/api/settings/users/:id', authenticateToken, requirePermission('system:manage'), async (req: AuthedRequest, res) => {
   const id = Number(req.params.id);
+  if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: 'ID tài khoản không hợp lệ.' });
   const existing = (await db.execute({ sql: 'SELECT * FROM users WHERE id = ?', args: [id] })).rows[0] as any;
   if (!existing) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
 

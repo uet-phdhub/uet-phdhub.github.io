@@ -1,5 +1,5 @@
 import { Command } from 'cmdk';
-import { Bell, FileSpreadsheet, GraduationCap, LayoutDashboard, Search, Settings, Users } from 'lucide-react';
+import { Bell, FileSpreadsheet, GraduationCap, LayoutDashboard, Search, Settings, UserCircle, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { AuthUser } from '../../shared/types';
@@ -86,6 +86,19 @@ export function CommandPalette({
                     <span className="inline-flex items-center gap-2"><FileSpreadsheet size={14} /> Import / Export Excel</span>
                   </Command.Item>
                 </>
+              )}
+              <Command.Item onSelect={() => go('/profile')}>
+                <span className="inline-flex items-center gap-2"><UserCircle size={14} /> Hồ sơ cá nhân & Bảo mật</span>
+              </Command.Item>
+              {user.phd_student_id && (
+                <Command.Item onSelect={() => go('/me')}>
+                  <span className="inline-flex items-center gap-2"><GraduationCap size={14} /> Cổng Nghiên cứu sinh (/me)</span>
+                </Command.Item>
+              )}
+              {user.scientist_id && (
+                <Command.Item onSelect={() => go('/supervisor')}>
+                  <span className="inline-flex items-center gap-2"><Users size={14} /> Trang Cán bộ hướng dẫn</span>
+                </Command.Item>
               )}
               <Command.Item onSelect={() => go('/notifications')}>
                 <span className="inline-flex items-center gap-2"><Bell size={14} /> Thông báo & Nhắc hạn</span>

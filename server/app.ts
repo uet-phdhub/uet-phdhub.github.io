@@ -11,6 +11,7 @@ import { healthRouter } from './routes/health.routes';
 import { notificationsRouter } from './routes/notifications.routes';
 import { paymentsRouter } from './routes/payments.routes';
 import { phdRouter } from './routes/phd.routes';
+import { profileRouter } from './routes/profile.routes';
 import { requestsRouter } from './routes/requests.routes';
 import { scientistsRouter } from './routes/scientists.routes';
 import { settingsRouter } from './routes/settings.routes';
@@ -38,6 +39,7 @@ export async function createApp(options: { vite?: boolean } = {}) {
   app.use(authRouter);
   app.use(dashboardRouter);
   app.use(phdRouter);
+  app.use(profileRouter);
   app.use(scientistsRouter);
   app.use(documentsRouter);
   app.use(excelRouter);

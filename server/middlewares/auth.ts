@@ -28,7 +28,8 @@ export async function authenticateToken(req: AuthedRequest, res: Response, next:
     const decoded = jwt.verify(token, JWT_SECRET) as { id: number; email: string; role: UserRole; tv?: number };
     const row = (
       await db.execute({
-        sql: `SELECT id, email, name, picture, role, is_supervisor, scientist_id, phd_student_id, active, token_version, expires_at
+        sql: `SELECT id, email, name, picture, role, is_supervisor, scientist_id, phd_student_id, active, token_version, expires_at,
+                     job_title, department, phone, secondary_email, signature_text
               FROM users WHERE id = ?`,
         args: [decoded.id],
       })
@@ -60,6 +61,11 @@ export async function authenticateToken(req: AuthedRequest, res: Response, next:
       scientist_id: row.scientist_id ? Number(row.scientist_id) : null,
       phd_student_id: row.phd_student_id ? Number(row.phd_student_id) : null,
       token_version: currentTv,
+      job_title: row.job_title || '',
+      department: row.department || '',
+      phone: row.phone || '',
+      secondary_email: row.secondary_email || '',
+      signature_text: row.signature_text || '',
     };
     userObj.permissions = getPermissionsForUser(userObj);
 

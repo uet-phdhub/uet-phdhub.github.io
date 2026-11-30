@@ -2,7 +2,7 @@
 ## Hệ thống Quản lý Nghiên cứu sinh — UET PhDHub
 **Đơn vị sử dụng:** Phòng Công tác sinh viên — Trường Đại học Công nghệ, Đại học Quốc gia Hà Nội (UET-VNU)  
 **Cơ sở pháp lý nghiệp vụ:** Quy chế đào tạo tiến sĩ của ĐHQGHN (Quyết định 3638/QĐ-ĐHQGHN và các phiên bản điều chỉnh về sau)  
-**Phiên bản tài liệu:** 2.1 (Bổ sung đối soát dữ liệu thực tế `"DL gốc đang dùng"` — 76 cột & 8 sheet, tách 2 bộ hệ số Quota/Giờ chuẩn, Import đa sheet & Báo cáo Quy mô / Thống kê HD LATS)  
+**Phiên bản tài liệu:** 2.2 (Đồng bộ `"DL gốc đang dùng"` 5-sheet, tách 2 bộ hệ số Quota/Giờ chuẩn, bổ sung Hệ thống Hồ sơ người dùng, Cổng tự phục vụ NCS/CBHD/QTV & luồng Claim Profile)  
 
 ---
 
@@ -165,6 +165,23 @@ Khi Quản trị viên lập **HĐ Seminar**, chọn **PBĐL 1–3**, hoặc l�
 5. **Giám sát Sức khỏe Hệ thống & Chế độ Bảo trì**:
    - Bảng trạng thái live: kết nối D1 (độ trễ ms), kết nối R2, hạn mức email hôm nay, lần chạy gần nhất của Cron nhắc hạn & Backup.
    - Công tắc **Chế độ Bảo trì (Maintenance Mode)** kèm thông báo banner toàn hệ thống (chỉ cho phép `admin` thao tác khi đang import dữ liệu lớn hoặc nâng cấp).
+
+### FR-11. Hồ sơ Người dùng, Cổng Tự phục vụ & Kích hoạt Tài khoản (v2.2)
+1. **Trang Hồ sơ cá nhân dùng chung (`/profile`) cho mọi vai trò (`admin`, `supervisor`, `phd_student`)**:
+   - Truy cập từ menu tài khoản góc phải trên (không làm phình thanh menu chính 7 mục).
+   - **Tách bạch quyền tự sửa theo vai trò**:
+     - *Quản trị viên CTSV (`admin`)*: tự cập nhật Họ tên hiển thị, Chức vụ, Đơn vị, SĐT nội bộ, Email phụ, Chữ ký email/biểu mẫu và xem 10 thao tác kiểm toán gần nhất của bản thân.
+     - *Nghiên cứu sinh (`phd_student`)*: tự cập nhật trực tiếp thông tin liên hệ/học thuật (SĐT, Email phụ, Đơn vị công tác, Google Scholar, ORCID, giới thiệu hướng nghiên cứu); nhóm thông tin pháp lý (Họ tên, Ngày sinh, Nơi sinh, CCCD, Tên đề tài, Mốc hạn) chỉ đọc và có nút **Đề xuất hiệu đính (`profile_correction`)** gửi QTV duyệt.
+     - *Giảng viên / CBHD (`supervisor`)*: tự cập nhật Đơn vị công tác, Chuyên ngành, SĐT, Google Scholar, ORCID, thông tin thanh toán (CCCD + Ngày cấp, MST + Ngày cấp, STK, Ngân hàng — có che ký tự); đề xuất nâng Học hàm/Học vị (`GS`/`PGS`/`TSKH`) kèm QĐ để QTV duyệt cập nhật trần Quota.
+   - **Tùy chọn Thông báo Email cá nhân**: cho phép từng user bật/tắt nhận email theo nhóm (Nhắc hạn, Yêu cầu phê duyệt, Báo cáo tiến độ, Hệ thống).
+   - **Bảo mật phiên cá nhân**: xem lịch sử 10 lần đăng nhập gần nhất của chính mình (`auth_events`) và bấm **Đăng xuất khỏi mọi thiết bị khác** (tự tăng `token_version` + cấp JWT mới cho thiết bị hiện tại).
+2. **Không gian tổng quan cá nhân cho NCS (`/me`)**:
+   - Hành trình 7 chặng, khối **Việc cần làm ngay** (kỳ báo cáo đang mở, mức đạt chuẩn 3638, hạn sắp tới, thiếu thông tin liên hệ), 3 mốc đếm ngược và thẻ liên hệ tập thể CBHD.
+3. **Nâng cấp Cổng Giảng viên / CBHD (`/supervisor`)**:
+   - Đồng bộ trường v2.1 (Google Scholar, ORCID, Ngày cấp CCCD/MST), bổ sung nút **Tra cứu DOI** khi thêm công bố 5 năm, hiển thị **Lịch sử tham gia Hội đồng Seminar / LATS** và **Lịch sử thù lao đã chốt/đã chi** của chính mình (ẩn danh NCS cho dòng PBĐL).
+4. **Luồng Kích hoạt & Gắn hồ sơ (`Claim Profile`) cho dữ liệu thực tế**:
+   - Khi người dùng có email `@vnu.edu.vn` chưa có trong bảng `scientists`/`phd_students` đăng nhập Google, hệ thống cho phép tìm đúng tên Cán bộ / Mã NCS chưa có email và gửi yêu cầu **`account_claim`** tới Phòng CTSV.
+   - QTV bấm duyệt 1 chạm → tự động gắn email vào hồ sơ tương ứng và kích hoạt tài khoản; đồng thời có bộ lọc *"Hồ sơ chưa có Email / Chưa đăng nhập"* tại trang *Quản trị → Tài khoản* và thanh nhắc hoàn thiện hồ sơ lần đầu.
 
 ---
 

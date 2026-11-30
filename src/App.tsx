@@ -4,9 +4,11 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   Bell,
+  CheckCircle2,
   ChevronDown,
   LogOut,
   Search,
+  UserCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { HashRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -26,13 +28,15 @@ import { ImportExportPage } from './pages/ImportExportPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { PhdDetailPage } from './pages/PhdDetailPage';
 import { PhdListPage } from './pages/PhdListPage';
+import { PhdPortalPage } from './pages/PhdPortalPage';
+import { ProfilePage } from './pages/ProfilePage';
 import { RequestsPage } from './pages/RequestsPage';
 import { ScientistsPage } from './pages/ScientistsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SupervisorPortalPage } from './pages/SupervisorPortalPage';
 import { apiFetch } from './shared/api';
 import { GOOGLE_CLIENT_ID } from './shared/config';
-import { cn } from './shared/ui';
+import { Button, cn } from './shared/ui';
 
 export interface AppCatalogs {
   faculties: FacultyItem[];
@@ -98,6 +102,7 @@ function AuthenticatedShell({
   pendingRequests,
   onRefreshCatalogs,
   onRefreshUnread,
+  onTokenRefreshed,
   onLogout,
 }: {
   user: AuthUser;
@@ -106,6 +111,7 @@ function AuthenticatedShell({
   pendingRequests: number;
   onRefreshCatalogs: () => Promise<void>;
   onRefreshUnread: () => Promise<void>;
+  onTokenRefreshed: (newToken: string) => void;
   onLogout: () => void;
 }) {
   const location = useLocation();
@@ -122,8 +128,8 @@ function AuthenticatedShell({
     : user.role === 'supervisor'
       ? '/supervisor'
       : user.phd_student_id
-        ? `/ncs/${user.phd_student_id}`
-        : '/notifications';
+        ? '/me'
+        : '/profile';
 
   const banner = catalogs.systemBanner;
 
@@ -189,6 +195,13 @@ function AuthenticatedShell({
                     <div className="font-semibold text-slate-900 truncate">{user.name}</div>
                     <div className="text-[11px] text-slate-500 truncate">{ROLE_LABELS[user.role] || user.role}</div>
                   </div>
+                  <DropdownMenu.Item
+                    onSelect={() => navigate('/profile')}
+                    className="flex items-center gap-2 px-2.5 py-2 rounded text-slate-700 hover:bg-slate-100 cursor-pointer outline-none"
+                  >
+                    <UserCircle size={13} />
+                    <span>Hồ sơ cá nhân</span>
+                  </DropdownMenu.Item>
                   {canSwitchRole && (
                     <DropdownMenu.Item
                       onSelect={() => navigate(isSupervisorView ? '/' : '/supervisor')}
@@ -238,7 +251,10 @@ function AuthenticatedShell({
             {user.role === 'phd_student' && (
               <>
                 {user.phd_student_id && (
-                  <TopNavLink to={`/ncs/${user.phd_student_id}`} label="Hồ sơ của tôi" active={location.pathname.startsWith('/ncs')} />
+                  <>
+                    <TopNavLink to="/me" label="Tổng quan" active={location.pathname === '/me'} />
+                    <TopNavLink to={`/ncs/${user.phd_student_id}`} label="Hồ sơ chi tiết" active={location.pathname.startsWith('/ncs')} />
+                  </>
                 )}
                 <TopNavLink to="/requests" label="Yêu cầu" active={location.pathname.startsWith('/requests')} />
                 <TopNavLink to="/notifications" label="Thông báo" active={location.pathname.startsWith('/notifications')} />
@@ -271,6 +287,8 @@ function AuthenticatedShell({
       <main className="workspace-content flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-6">
         <Routes>
           <Route path="/" element={isStaff ? <DashboardPage user={user} /> : <Navigate to={defaultRoute} replace />} />
+          <Route path="/me" element={user.phd_student_id ? <PhdPortalPage user={user} /> : <Navigate to={defaultRoute} replace />} />
+          <Route path="/profile" element={<ProfilePage user={user} onUserUpdated={onRefreshUnread} onTokenRefreshed={onTokenRefreshed} />} />
           <Route path="/ncs" element={<PhdListPage user={user} catalogs={catalogs} />} />
           <Route path="/ncs/:id" element={<PhdDetailPage user={user} catalogs={catalogs} />} />
           <Route path="/scientists" element={isStaff ? <ScientistsPage user={user} catalogs={catalogs} /> : <Navigate to={defaultRoute} replace />} />
@@ -301,6 +319,16 @@ function LoginScreen({ onLoggedIn }: { onLoggedIn: (token: string, user: AuthUse
   const [devEnabled, setDevEnabled] = useState(false);
   const [loadingEmail, setLoadingEmail] = useState<string | null>(null);
 
+  // Onboarding Claim Profile state (unlisted @vnu.edu.vn)
+  const [claimState, setClaimState] = useState<{ claimToken: string; claimEmail: string } | null>(null);
+  const [claimQuery, setClaimQuery] = useState('');
+  const [claimCandidates, setClaimCandidates] = useState<any[]>([]);
+  const [searchingClaim, setSearchingClaim] = useState(false);
+  const [selectedCandidate, setSelectedCandidate] = useState<any | null>(null);
+  const [claimNote, setClaimNote] = useState('');
+  const [submittingClaim, setSubmittingClaim] = useState(false);
+  const [claimSubmittedMsg, setClaimSubmittedMsg] = useState<string | null>(null);
+
   useEffect(() => {
     apiFetch<{ enabled: boolean; accounts: any[] }>('/api/auth/dev-accounts')
       .then((data) => {
@@ -309,6 +337,19 @@ function LoginScreen({ onLoggedIn }: { onLoggedIn: (token: string, user: AuthUse
       })
       .catch(() => { });
   }, []);
+
+  const handleAuthError = (err: any) => {
+    if (err?.data?.canClaimProfile && err?.data?.claimToken) {
+      setClaimState({ claimToken: err.data.claimToken, claimEmail: err.data.claimEmail || '' });
+      setClaimSubmittedMsg(null);
+      setSelectedCandidate(null);
+      setClaimCandidates([]);
+      setClaimQuery('');
+      setError(null);
+      return;
+    }
+    setError(err?.message || 'Đăng nhập thất bại.');
+  };
 
   const handleGoogleSuccess = async (cred: any) => {
     setError(null);
@@ -319,7 +360,7 @@ function LoginScreen({ onLoggedIn }: { onLoggedIn: (token: string, user: AuthUse
       });
       onLoggedIn(data.token, data.user);
     } catch (err: any) {
-      setError(err?.message || 'Đăng nhập thất bại.');
+      handleAuthError(err);
     }
   };
 
@@ -333,9 +374,50 @@ function LoginScreen({ onLoggedIn }: { onLoggedIn: (token: string, user: AuthUse
       });
       onLoggedIn(data.token, data.user);
     } catch (err: any) {
-      setError(err?.message || 'Đăng nhập thất bại.');
+      handleAuthError(err);
     } finally {
       setLoadingEmail(null);
+    }
+  };
+
+  const handleSearchClaimCandidates = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!claimState || claimQuery.trim().length < 2) return;
+    setSearchingClaim(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ items: any[] }>('/api/auth/claim-profile/candidates', {
+        method: 'POST',
+        body: JSON.stringify({ claimToken: claimState.claimToken, query: claimQuery.trim() }),
+      });
+      setClaimCandidates(res.items || []);
+      setSelectedCandidate(null);
+    } catch (err: any) {
+      setError(err?.message || 'Không tìm kiếm được hồ sơ.');
+    } finally {
+      setSearchingClaim(false);
+    }
+  };
+
+  const handleSubmitClaim = async () => {
+    if (!claimState || !selectedCandidate) return;
+    setSubmittingClaim(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ ok: boolean; message: string }>('/api/auth/claim-profile', {
+        method: 'POST',
+        body: JSON.stringify({
+          claimToken: claimState.claimToken,
+          target_type: selectedCandidate.target_type,
+          target_id: selectedCandidate.target_id,
+          note: claimNote,
+        }),
+      });
+      setClaimSubmittedMsg(res.message || 'Đã gửi yêu cầu gắn hồ sơ tới Phòng CTSV.');
+    } catch (err: any) {
+      setError(err?.message || 'Không gửi được yêu cầu.');
+    } finally {
+      setSubmittingClaim(false);
     }
   };
 
@@ -350,42 +432,149 @@ function LoginScreen({ onLoggedIn }: { onLoggedIn: (token: string, user: AuthUse
       </header>
 
       <main className="flex-1 flex items-center justify-center px-4 py-12">
-        <div className="w-full max-w-sm bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-5">
-          <div className="text-center space-y-1">
-            <h1 className="font-display text-xl font-bold text-slate-900">Đăng nhập</h1>
-            <p className="text-xs text-slate-500">Email <strong className="text-[#034ea1]">@vnu.edu.vn</strong> hoặc email đã đăng ký</p>
-          </div>
-
-          {error && (
-            <div className="p-3 rounded-md bg-rose-50 border border-rose-200 text-rose-800 text-xs">{error}</div>
-          )}
-
-          {hasRealGoogleId && (
-            <div className="flex justify-center">
-              <GoogleLogin onSuccess={handleGoogleSuccess} onError={() => setError('Lỗi xác thực Google.')} shape="rectangular" width="300" />
-            </div>
-          )}
-
-          {devEnabled && devAccounts.length > 0 && (
-            <div className={hasRealGoogleId ? 'pt-4 border-t border-slate-200 space-y-2' : 'space-y-2'}>
-              <div className="text-[11px] font-medium text-slate-400">Đăng nhập thử nghiệm</div>
-              <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
-                {devAccounts.slice(0, 6).map((acc) => (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    disabled={loadingEmail === acc.email}
-                    onClick={() => handleDevLogin(acc.email)}
-                    className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-50 cursor-pointer disabled:opacity-50"
-                  >
-                    <span className="text-xs font-medium text-slate-900 truncate">{acc.name}</span>
-                    <span className="text-[11px] text-slate-400 shrink-0">
-                      {acc.role === 'admin' ? (acc.is_supervisor ? 'Admin · CBHD' : 'Admin') : acc.role === 'staff' ? 'CTSV' : acc.role === 'supervisor' ? 'CBHD' : 'NCS'}
-                    </span>
-                  </button>
-                ))}
+        <div className={cn('w-full bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-5', claimState ? 'max-w-md' : 'max-w-sm')}>
+          {claimState ? (
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <h1 className="font-display text-lg font-bold text-slate-900">Liên kết hồ sơ @vnu.edu.vn</h1>
+                <p className="text-xs text-slate-500">
+                  Email <strong className="mono text-[#034ea1]">{claimState.claimEmail}</strong> chưa được gắn với hồ sơ nào. Tìm hồ sơ của bạn để gửi Phòng CTSV xác nhận.
+                </p>
               </div>
+
+              {error && (
+                <div className="p-3 rounded-md bg-rose-50 border border-rose-200 text-rose-800 text-xs">{error}</div>
+              )}
+
+              {claimSubmittedMsg ? (
+                <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs space-y-2">
+                  <div className="flex items-center gap-1.5 font-semibold">
+                    <CheckCircle2 size={15} />
+                    <span>Đã gửi yêu cầu liên kết</span>
+                  </div>
+                  <p className="leading-relaxed">{claimSubmittedMsg}</p>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setClaimState(null);
+                      setClaimSubmittedMsg(null);
+                    }}
+                  >
+                    Quay lại đăng nhập
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <form onSubmit={handleSearchClaimCandidates} className="flex gap-2">
+                    <input
+                      required
+                      minLength={2}
+                      placeholder="Nhập họ tên hoặc mã NCS..."
+                      value={claimQuery}
+                      onChange={(e) => setClaimQuery(e.target.value)}
+                    />
+                    <Button type="submit" size="sm" variant="primary" disabled={searchingClaim}>
+                      {searchingClaim ? 'Đang tìm...' : 'Tìm'}
+                    </Button>
+                  </form>
+
+                  {claimCandidates.length > 0 && (
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg max-h-48 overflow-y-auto text-xs">
+                      {claimCandidates.map((c) => {
+                        const active =
+                          selectedCandidate?.target_type === c.target_type && selectedCandidate?.target_id === c.target_id;
+                        return (
+                          <button
+                            key={`${c.target_type}-${c.target_id}`}
+                            type="button"
+                            onClick={() => setSelectedCandidate(c)}
+                            className={cn(
+                              'w-full px-3 py-2.5 text-left cursor-pointer transition-colors',
+                              active ? 'bg-[#eff5fc] text-[#034ea1]' : 'hover:bg-slate-50'
+                            )}
+                          >
+                            <div className="font-semibold text-slate-900">{c.label}</div>
+                            <div className="text-[11px] text-slate-500 mt-0.5">{c.subtitle}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {selectedCandidate && (
+                    <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                      <input
+                        placeholder="Ghi chú xác minh (VD: SĐT hoặc đơn vị công tác)..."
+                        value={claimNote}
+                        onChange={(e) => setClaimNote(e.target.value)}
+                      />
+                      <Button
+                        type="button"
+                        variant="primary"
+                        className="w-full"
+                        disabled={submittingClaim}
+                        onClick={handleSubmitClaim}
+                      >
+                        {submittingClaim ? 'Đang gửi...' : `Gửi yêu cầu gắn: ${selectedCandidate.label}`}
+                      </Button>
+                    </div>
+                  )}
+
+                  <div className="pt-1 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setClaimState(null);
+                        setError(null);
+                      }}
+                      className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+                    >
+                      Quay lại đăng nhập
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
+          ) : (
+            <>
+              <div className="text-center space-y-1">
+                <h1 className="font-display text-xl font-bold text-slate-900">Đăng nhập</h1>
+                <p className="text-xs text-slate-500">Email <strong className="text-[#034ea1]">@vnu.edu.vn</strong> hoặc email đã đăng ký</p>
+              </div>
+
+              {error && (
+                <div className="p-3 rounded-md bg-rose-50 border border-rose-200 text-rose-800 text-xs">{error}</div>
+              )}
+
+              {hasRealGoogleId && (
+                <div className="flex justify-center">
+                  <GoogleLogin onSuccess={handleGoogleSuccess} onError={() => setError('Lỗi xác thực Google.')} shape="rectangular" width="300" />
+                </div>
+              )}
+
+              {devEnabled && devAccounts.length > 0 && (
+                <div className={hasRealGoogleId ? 'pt-4 border-t border-slate-200 space-y-2' : 'space-y-2'}>
+                  <div className="text-[11px] font-medium text-slate-400">Đăng nhập thử nghiệm</div>
+                  <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
+                    {devAccounts.slice(0, 6).map((acc) => (
+                      <button
+                        key={acc.email}
+                        type="button"
+                        disabled={loadingEmail === acc.email}
+                        onClick={() => handleDevLogin(acc.email)}
+                        className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                      >
+                        <span className="text-xs font-medium text-slate-900 truncate">{acc.name}</span>
+                        <span className="text-[11px] text-slate-400 shrink-0">
+                          {acc.role === 'admin' ? (acc.is_supervisor ? 'Admin · CBHD' : 'Admin') : acc.role === 'staff' ? 'CTSV' : acc.role === 'supervisor' ? 'CBHD' : 'NCS'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
       </main>
@@ -461,6 +650,11 @@ export default function App() {
     setUser(newUser);
   };
 
+  const handleTokenRefreshed = useCallback((newToken: string) => {
+    localStorage.setItem('phdhub_token', newToken);
+    setToken(newToken);
+  }, []);
+
   return (
     <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
       <Toaster position="bottom-right" duration={2200} richColors closeButton toastOptions={{ className: 'text-xs' }} />
@@ -475,6 +669,7 @@ export default function App() {
             pendingRequests={pendingRequests}
             onRefreshCatalogs={refreshCatalogs}
             onRefreshUnread={refreshUnread}
+            onTokenRefreshed={handleTokenRefreshed}
             onLogout={handleLogout}
           />
         )}

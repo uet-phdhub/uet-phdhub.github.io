@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS scientists (
   tax_code TEXT DEFAULT '',
   tax_code_issue_date TEXT DEFAULT '',
   google_scholar_url TEXT DEFAULT '',
+  orcid TEXT DEFAULT '',
+  research_bio TEXT DEFAULT '',
   is_supervisor INTEGER NOT NULL DEFAULT 0,
   is_seminar_member INTEGER NOT NULL DEFAULT 0,
   is_independent_reviewer INTEGER NOT NULL DEFAULT 0,
@@ -66,7 +68,11 @@ CREATE TABLE IF NOT EXISTS phd_students (
   birth_place TEXT DEFAULT '',
   gender TEXT DEFAULT '',
   email TEXT UNIQUE,
+  secondary_email TEXT DEFAULT '',
   phone TEXT DEFAULT '',
+  google_scholar_url TEXT DEFAULT '',
+  orcid TEXT DEFAULT '',
+  research_bio TEXT DEFAULT '',
   faculty_id INTEGER,
   major_id INTEGER,
   cohort TEXT DEFAULT '',
@@ -171,6 +177,13 @@ CREATE TABLE IF NOT EXISTS users (
   token_version INTEGER NOT NULL DEFAULT 1,
   expires_at TEXT,
   last_login_at TEXT,
+  job_title TEXT DEFAULT '',
+  department TEXT DEFAULT '',
+  phone TEXT DEFAULT '',
+  secondary_email TEXT DEFAULT '',
+  signature_text TEXT DEFAULT '',
+  notification_prefs_json TEXT DEFAULT '{}',
+  managed_faculty_id INTEGER,
   created_at TEXT NOT NULL DEFAULT (datetime('now', '+7 hours')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now', '+7 hours')),
   FOREIGN KEY (scientist_id) REFERENCES scientists(id),
@@ -606,10 +619,21 @@ export async function initDb(overrideUrl?: string) {
   await ensureColumn('users', 'token_version', 'token_version INTEGER NOT NULL DEFAULT 1');
   await ensureColumn('users', 'expires_at', 'expires_at TEXT');
   await ensureColumn('users', 'last_login_at', 'last_login_at TEXT');
+  await ensureColumn('users', 'job_title', "job_title TEXT DEFAULT ''");
+  await ensureColumn('users', 'department', "department TEXT DEFAULT ''");
+  await ensureColumn('users', 'phone', "phone TEXT DEFAULT ''");
+  await ensureColumn('users', 'secondary_email', "secondary_email TEXT DEFAULT ''");
+  await ensureColumn('users', 'signature_text', "signature_text TEXT DEFAULT ''");
+  await ensureColumn('users', 'notification_prefs_json', "notification_prefs_json TEXT DEFAULT '{}'");
+  await ensureColumn('users', 'managed_faculty_id', 'managed_faculty_id INTEGER');
   await ensureColumn('phd_students', 'cohort_id', 'cohort_id INTEGER');
   await ensureColumn('phd_students', 'regulation_version_id', 'regulation_version_id INTEGER');
   await ensureColumn('phd_students', 'cccd_passport', "cccd_passport TEXT DEFAULT ''");
   await ensureColumn('phd_students', 'birth_place', "birth_place TEXT DEFAULT ''");
+  await ensureColumn('phd_students', 'secondary_email', "secondary_email TEXT DEFAULT ''");
+  await ensureColumn('phd_students', 'google_scholar_url', "google_scholar_url TEXT DEFAULT ''");
+  await ensureColumn('phd_students', 'orcid', "orcid TEXT DEFAULT ''");
+  await ensureColumn('phd_students', 'research_bio', "research_bio TEXT DEFAULT ''");
   await ensureColumn('phd_students', 'accumulated_courses_summary', "accumulated_courses_summary TEXT DEFAULT ''");
   await ensureColumn('phd_students', 'study_status_detail', "study_status_detail TEXT DEFAULT ''");
   await ensureColumn('phd_students', 'doctoral_seminars_summary', "doctoral_seminars_summary TEXT DEFAULT ''");
@@ -624,6 +648,8 @@ export async function initDb(overrideUrl?: string) {
   await ensureColumn('scientists', 'cccd_issue_date', "cccd_issue_date TEXT DEFAULT ''");
   await ensureColumn('scientists', 'tax_code_issue_date', "tax_code_issue_date TEXT DEFAULT ''");
   await ensureColumn('scientists', 'google_scholar_url', "google_scholar_url TEXT DEFAULT ''");
+  await ensureColumn('scientists', 'orcid', "orcid TEXT DEFAULT ''");
+  await ensureColumn('scientists', 'research_bio', "research_bio TEXT DEFAULT ''");
 
   // Seed default UET faculties and PhD majors if empty
   const facCount = Number((await db.execute('SELECT COUNT(*) as c FROM faculties')).rows[0]?.c || 0);

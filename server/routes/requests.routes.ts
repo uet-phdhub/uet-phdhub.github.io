@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { formatTitleDisplay } from '../../shared/regulation3638';
 import type { ChangeRequestType } from '../../shared/types';
 import { db } from '../db';
 import { authenticateToken, isAdminOrStaff, requirePermission } from '../middlewares/auth';
@@ -15,6 +16,8 @@ const REQUEST_TYPE_LABELS: Record<ChangeRequestType, string> = {
   topic_change: 'Điều chỉnh tên đề tài LATS',
   supervisor_change: 'Thay đổi Cán bộ hướng dẫn',
   special_quota: 'Đề nghị tăng định mức hướng dẫn (Quota)',
+  profile_correction: 'Đề xuất hiệu đính thông tin hồ sơ',
+  account_claim: 'Yêu cầu gắn hồ sơ tài khoản (@vnu.edu.vn)',
 };
 
 const REQUEST_STATUS_LABELS: Record<string, string> = {
@@ -119,6 +122,22 @@ requestsRouter.post('/api/requests', authenticateToken, requirePermission('reque
       return res.status(400).json({ error: 'Vui lòng chọn Cán bộ hướng dẫn cần đề nghị tăng định mức.' });
     }
     phdStudentId = null;
+  } else if (requestType === 'profile_correction') {
+    if (user.role === 'phd_student') {
+      if (!user.phd_student_id) return res.status(403).json({ error: 'Tài khoản chưa liên kết hồ sơ NCS.' });
+      phdStudentId = user.phd_student_id;
+      scientistId = null;
+    } else if (user.role === 'supervisor' || (!isAdminOrStaff(user) && user.scientist_id)) {
+      if (!user.scientist_id) return res.status(403).json({ error: 'Tài khoản chưa liên kết hồ sơ Cán bộ.' });
+      scientistId = user.scientist_id;
+      phdStudentId = null;
+    } else if (!phdStudentId && !scientistId) {
+      return res.status(400).json({ error: 'Vui lòng chọn hồ sơ NCS hoặc Cán bộ cần hiệu đính.' });
+    }
+  } else if (requestType === 'account_claim') {
+    if (!isAdminOrStaff(user)) {
+      return res.status(403).json({ error: 'Yêu cầu gắn tài khoản được tạo từ màn hình đăng nhập.' });
+    }
   } else {
     if (user.role === 'phd_student') {
       phdStudentId = user.phd_student_id ?? null;
@@ -137,9 +156,13 @@ requestsRouter.post('/api/requests', authenticateToken, requirePermission('reque
     }
   }
 
-  // If submitted directly by supervisor or admin, skip supervisor confirmation step
+  // If submitted directly by supervisor/admin or is profile_correction/special_quota/account_claim, go straight to CTSV admin approval
   const initialStatus =
-    requestType === 'special_quota' || isAdminOrStaff(user) || user.role === 'supervisor'
+    requestType === 'special_quota' ||
+    requestType === 'profile_correction' ||
+    requestType === 'account_claim' ||
+    isAdminOrStaff(user) ||
+    user.role === 'supervisor'
       ? 'supervisor_approved'
       : 'submitted';
 
@@ -302,7 +325,93 @@ requestsRouter.put(
     // Apply automatic side-effects when approved
     let appliedSummary = '';
     if (decision === 'approved') {
-      if (existing.request_type === 'special_quota' && existing.scientist_id) {
+      if (existing.request_type === 'account_claim') {
+        const claimEmail = String(payload.email || '').trim().toLowerCase();
+        const claimName = String(payload.name || claimEmail).trim();
+        const targetType = String(payload.target_type || '');
+        const targetId = Number(payload.target_id || 0);
+        if (claimEmail && targetId > 0) {
+          if (targetType === 'scientist') {
+            await db.execute({
+              sql: "UPDATE scientists SET email = ?, updated_at = datetime('now', '+7 hours') WHERE id = ?",
+              args: [claimEmail, targetId],
+            });
+            const exUser = (await db.execute({ sql: 'SELECT id FROM users WHERE lower(email) = ?', args: [claimEmail] })).rows[0] as any;
+            if (exUser) {
+              await db.execute({
+                sql: "UPDATE users SET scientist_id = ?, is_supervisor = 1, active = 1, updated_at = datetime('now', '+7 hours') WHERE id = ?",
+                args: [targetId, exUser.id],
+              });
+            } else {
+              await db.execute({
+                sql: `INSERT INTO users (email, name, picture, role, is_supervisor, scientist_id, active)
+                      VALUES (?, ?, ?, 'supervisor', 1, ?, 1)`,
+                args: [claimEmail, claimName, payload.picture || null, targetId],
+              });
+            }
+            appliedSummary = `Đã gắn ${claimEmail} vào hồ sơ Cán bộ #${targetId} và kích hoạt tài khoản.`;
+          } else if (targetType === 'phd_student') {
+            await db.execute({
+              sql: "UPDATE phd_students SET email = ?, updated_at = datetime('now', '+7 hours') WHERE id = ?",
+              args: [claimEmail, targetId],
+            });
+            const exUser = (await db.execute({ sql: 'SELECT id FROM users WHERE lower(email) = ?', args: [claimEmail] })).rows[0] as any;
+            if (exUser) {
+              await db.execute({
+                sql: "UPDATE users SET phd_student_id = ?, active = 1, updated_at = datetime('now', '+7 hours') WHERE id = ?",
+                args: [targetId, exUser.id],
+              });
+            } else {
+              await db.execute({
+                sql: `INSERT INTO users (email, name, picture, role, is_supervisor, phd_student_id, active)
+                      VALUES (?, ?, ?, 'phd_student', 0, ?, 1)`,
+                args: [claimEmail, claimName, payload.picture || null, targetId],
+              });
+            }
+            appliedSummary = `Đã gắn ${claimEmail} vào hồ sơ NCS #${targetId} và kích hoạt tài khoản.`;
+          }
+        }
+      } else if (existing.request_type === 'profile_correction') {
+        const fields = typeof payload.fields === 'object' && payload.fields ? payload.fields : {};
+        if (existing.phd_student_id) {
+          const allowedPhd = [
+            'full_name', 'dob', 'birth_place', 'gender', 'cccd_passport',
+            'admission_category', 'entrance_foreign_language', 'output_foreign_language',
+            'graduated_major_applied', 'dissertation_title',
+          ];
+          const sets: string[] = [];
+          const args: any[] = [];
+          for (const f of allowedPhd) {
+            if (fields[f] !== undefined && String(fields[f]).trim() !== '') {
+              sets.push(`${f} = ?`);
+              args.push(String(fields[f]).trim());
+            }
+          }
+          if (sets.length > 0) {
+            sets.push('revision = revision + 1', "updated_at = datetime('now', '+7 hours')");
+            args.push(existing.phd_student_id);
+            await db.execute({ sql: `UPDATE phd_students SET ${sets.join(', ')} WHERE id = ?`, args });
+            appliedSummary = `Đã cập nhật ${sets.length - 2} trường hiệu đính vào hồ sơ NCS.`;
+          }
+        } else if (existing.scientist_id) {
+          const curSci = (await db.execute({ sql: 'SELECT * FROM scientists WHERE id = ?', args: [existing.scientist_id] })).rows[0] as any;
+          if (curSci) {
+            const nextName = fields.full_name ? String(fields.full_name).trim() : curSci.full_name;
+            const nextRank = fields.academic_rank !== undefined ? String(fields.academic_rank).trim() : curSci.academic_rank;
+            const nextDeg = fields.academic_degree !== undefined ? String(fields.academic_degree).trim() : curSci.academic_degree;
+            const nextYear = fields.recognition_year ? Number(fields.recognition_year) : curSci.recognition_year;
+            const nextTitle = formatTitleDisplay(nextRank, nextDeg);
+            await db.execute({
+              sql: `UPDATE scientists
+                    SET full_name = ?, academic_rank = ?, academic_degree = ?, title_display = ?,
+                        recognition_year = ?, revision = revision + 1, updated_at = datetime('now', '+7 hours')
+                    WHERE id = ?`,
+              args: [nextName, nextRank, nextDeg, nextTitle, nextYear, existing.scientist_id],
+            });
+            appliedSummary = `Đã cập nhật học hàm/học vị Cán bộ -> ${nextTitle} ${nextName}.`;
+          }
+        }
+      } else if (existing.request_type === 'special_quota' && existing.scientist_id) {
         const newLimit = Number(payload.requested_quota_limit || payload.special_quota_limit || 0) || null;
         await db.execute({
           sql: `UPDATE scientists
@@ -391,8 +500,12 @@ requestsRouter.put(
       { status: decision, decisionNo, appliedSummary }
     );
 
-    // Notify requester using email template
-    const creator = (await db.execute({ sql: 'SELECT email, name FROM users WHERE id = ?', args: [existing.created_by_user_id] })).rows[0] as any;
+    // Notify requester using email template (also supports account_claim where created_by_user_id = 0)
+    const creator = existing.created_by_user_id
+      ? ((await db.execute({ sql: 'SELECT email, name FROM users WHERE id = ?', args: [existing.created_by_user_id] })).rows[0] as any)
+      : payload.email
+        ? { email: String(payload.email).toLowerCase(), name: String(payload.name || payload.email) }
+        : null;
     if (creator?.email) {
       const rendered = await renderEmailTemplate(
         'request_status',
