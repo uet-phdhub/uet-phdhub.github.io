@@ -602,54 +602,84 @@ export const DEFAULT_EMAIL_TEMPLATES = [
   },
 ];
 
-async function ensureColumn(table: string, column: string, ddl: string) {
-  const info = (await db.execute(`PRAGMA table_info(${table})`)).rows as Array<{ name: string }>;
-  if (!info.some((c) => c.name === column)) {
-    await db.execute(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
-  }
-}
+const CURRENT_SCHEMA_VERSION = 'v2.2.1';
+
+const COLUMN_MIGRATIONS: Record<string, Array<[string, string]>> = {
+  users: [
+    ['token_version', 'token_version INTEGER NOT NULL DEFAULT 1'],
+    ['expires_at', 'expires_at TEXT'],
+    ['last_login_at', 'last_login_at TEXT'],
+    ['job_title', "job_title TEXT DEFAULT ''"],
+    ['department', "department TEXT DEFAULT ''"],
+    ['phone', "phone TEXT DEFAULT ''"],
+    ['secondary_email', "secondary_email TEXT DEFAULT ''"],
+    ['signature_text', "signature_text TEXT DEFAULT ''"],
+    ['notification_prefs_json', "notification_prefs_json TEXT DEFAULT '{}'"],
+    ['managed_faculty_id', 'managed_faculty_id INTEGER'],
+  ],
+  phd_students: [
+    ['cohort_id', 'cohort_id INTEGER'],
+    ['regulation_version_id', 'regulation_version_id INTEGER'],
+    ['cccd_passport', "cccd_passport TEXT DEFAULT ''"],
+    ['birth_place', "birth_place TEXT DEFAULT ''"],
+    ['secondary_email', "secondary_email TEXT DEFAULT ''"],
+    ['google_scholar_url', "google_scholar_url TEXT DEFAULT ''"],
+    ['orcid', "orcid TEXT DEFAULT ''"],
+    ['research_bio', "research_bio TEXT DEFAULT ''"],
+    ['accumulated_courses_summary', "accumulated_courses_summary TEXT DEFAULT ''"],
+    ['study_status_detail', "study_status_detail TEXT DEFAULT ''"],
+    ['doctoral_seminars_summary', "doctoral_seminars_summary TEXT DEFAULT ''"],
+    ['publications_raw_note', "publications_raw_note TEXT DEFAULT ''"],
+    ['ir_exempt', 'ir_exempt INTEGER NOT NULL DEFAULT 0'],
+    ['ir_exempt_decision_no', "ir_exempt_decision_no TEXT DEFAULT ''"],
+    ['library_deposit_date', "library_deposit_date TEXT DEFAULT ''"],
+    ['diploma_process_notes', "diploma_process_notes TEXT DEFAULT ''"],
+    ['diploma_appendix_status', "diploma_appendix_status TEXT DEFAULT ''"],
+  ],
+  phd_progress_reports: [['cycle_id', 'cycle_id INTEGER']],
+  scientists: [
+    ['revision', 'revision INTEGER NOT NULL DEFAULT 1'],
+    ['cccd_issue_date', "cccd_issue_date TEXT DEFAULT ''"],
+    ['tax_code_issue_date', "tax_code_issue_date TEXT DEFAULT ''"],
+    ['google_scholar_url', "google_scholar_url TEXT DEFAULT ''"],
+    ['orcid', "orcid TEXT DEFAULT ''"],
+    ['research_bio', "research_bio TEXT DEFAULT ''"],
+  ],
+};
 
 export async function initDb(overrideUrl?: string) {
   const { client, provider } = createDatabaseClient(overrideUrl);
   setDb(client, provider);
+
+  // Fast-path for cold starts on already-migrated live Cloudflare D1 / Turso databases:
+  // avoids ~45 sequential HTTP roundtrips before Express binds PORT on Render Free tier.
+  try {
+    const verRow = (await db.execute("SELECT value FROM settings WHERE key = 'schema_version' LIMIT 1")).rows[0] as any;
+    if (verRow?.value === CURRENT_SCHEMA_VERSION) {
+      return;
+    }
+  } catch {
+    // Table `settings` does not exist yet on a fresh DB — proceed with full bootstrap.
+  }
+
   await db.executeMultiple(V1_SCHEMA_SQL);
   await db.executeMultiple(V2_SCHEMA_SQL);
 
-  // Safe idempotent column migrations for existing v1/v2 SQLite & live Cloudflare D1 databases
-  await ensureColumn('users', 'token_version', 'token_version INTEGER NOT NULL DEFAULT 1');
-  await ensureColumn('users', 'expires_at', 'expires_at TEXT');
-  await ensureColumn('users', 'last_login_at', 'last_login_at TEXT');
-  await ensureColumn('users', 'job_title', "job_title TEXT DEFAULT ''");
-  await ensureColumn('users', 'department', "department TEXT DEFAULT ''");
-  await ensureColumn('users', 'phone', "phone TEXT DEFAULT ''");
-  await ensureColumn('users', 'secondary_email', "secondary_email TEXT DEFAULT ''");
-  await ensureColumn('users', 'signature_text', "signature_text TEXT DEFAULT ''");
-  await ensureColumn('users', 'notification_prefs_json', "notification_prefs_json TEXT DEFAULT '{}'");
-  await ensureColumn('users', 'managed_faculty_id', 'managed_faculty_id INTEGER');
-  await ensureColumn('phd_students', 'cohort_id', 'cohort_id INTEGER');
-  await ensureColumn('phd_students', 'regulation_version_id', 'regulation_version_id INTEGER');
-  await ensureColumn('phd_students', 'cccd_passport', "cccd_passport TEXT DEFAULT ''");
-  await ensureColumn('phd_students', 'birth_place', "birth_place TEXT DEFAULT ''");
-  await ensureColumn('phd_students', 'secondary_email', "secondary_email TEXT DEFAULT ''");
-  await ensureColumn('phd_students', 'google_scholar_url', "google_scholar_url TEXT DEFAULT ''");
-  await ensureColumn('phd_students', 'orcid', "orcid TEXT DEFAULT ''");
-  await ensureColumn('phd_students', 'research_bio', "research_bio TEXT DEFAULT ''");
-  await ensureColumn('phd_students', 'accumulated_courses_summary', "accumulated_courses_summary TEXT DEFAULT ''");
-  await ensureColumn('phd_students', 'study_status_detail', "study_status_detail TEXT DEFAULT ''");
-  await ensureColumn('phd_students', 'doctoral_seminars_summary', "doctoral_seminars_summary TEXT DEFAULT ''");
-  await ensureColumn('phd_students', 'publications_raw_note', "publications_raw_note TEXT DEFAULT ''");
-  await ensureColumn('phd_students', 'ir_exempt', 'ir_exempt INTEGER NOT NULL DEFAULT 0');
-  await ensureColumn('phd_students', 'ir_exempt_decision_no', "ir_exempt_decision_no TEXT DEFAULT ''");
-  await ensureColumn('phd_students', 'library_deposit_date', "library_deposit_date TEXT DEFAULT ''");
-  await ensureColumn('phd_students', 'diploma_process_notes', "diploma_process_notes TEXT DEFAULT ''");
-  await ensureColumn('phd_students', 'diploma_appendix_status', "diploma_appendix_status TEXT DEFAULT ''");
-  await ensureColumn('phd_progress_reports', 'cycle_id', 'cycle_id INTEGER');
-  await ensureColumn('scientists', 'revision', 'revision INTEGER NOT NULL DEFAULT 1');
-  await ensureColumn('scientists', 'cccd_issue_date', "cccd_issue_date TEXT DEFAULT ''");
-  await ensureColumn('scientists', 'tax_code_issue_date', "tax_code_issue_date TEXT DEFAULT ''");
-  await ensureColumn('scientists', 'google_scholar_url', "google_scholar_url TEXT DEFAULT ''");
-  await ensureColumn('scientists', 'orcid', "orcid TEXT DEFAULT ''");
-  await ensureColumn('scientists', 'research_bio', "research_bio TEXT DEFAULT ''");
+  // Safe idempotent column migrations — fetch PRAGMA table_info ONCE per table in parallel (4 calls instead of 34)
+  const tableNames = Object.keys(COLUMN_MIGRATIONS);
+  const tableInfos = await Promise.all(
+    tableNames.map(async (table) => {
+      const rows = (await db.execute(`PRAGMA table_info(${table})`)).rows as Array<{ name: string }>;
+      return [table, new Set(rows.map((r) => String(r.name)))] as const;
+    })
+  );
+  for (const [table, existingCols] of tableInfos) {
+    for (const [col, ddl] of COLUMN_MIGRATIONS[table]) {
+      if (!existingCols.has(col)) {
+        await db.execute(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+      }
+    }
+  }
 
   // Seed default UET faculties and PhD majors if empty
   const facCount = Number((await db.execute('SELECT COUNT(*) as c FROM faculties')).rows[0]?.c || 0);
@@ -777,4 +807,10 @@ export async function initDb(overrideUrl?: string) {
       args: [ADMIN_EMAIL, 'Quản trị viên Phòng CTSV'],
     });
   }
+
+  // Stamp schema version so subsequent Render cold starts skip redundant DDL roundtrips
+  await db.execute({
+    sql: "INSERT INTO settings (key, value, updated_at) VALUES ('schema_version', ?, datetime('now', '+7 hours')) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    args: [CURRENT_SCHEMA_VERSION],
+  });
 }

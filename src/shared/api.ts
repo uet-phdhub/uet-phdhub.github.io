@@ -24,7 +24,27 @@ export async function apiFetch<T = any>(path: string, options: RequestInit = {})
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  const method = (options.method || 'GET').toUpperCase();
+  const canRetry = method === 'GET' || method === 'HEAD';
+  const retryDelays = [2500, 4500];
+
+  let res!: Response;
+  for (let attempt = 0; attempt <= (canRetry ? retryDelays.length : 0); attempt++) {
+    try {
+      res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+      if (canRetry && (res.status === 502 || res.status === 503 || res.status === 504) && attempt < retryDelays.length) {
+        await new Promise((r) => setTimeout(r, retryDelays[attempt]));
+        continue;
+      }
+      break;
+    } catch (networkErr) {
+      if (canRetry && attempt < retryDelays.length) {
+        await new Promise((r) => setTimeout(r, retryDelays[attempt]));
+        continue;
+      }
+      throw new ApiError(0, 'Máy chủ API đang khởi động lại (Render). Vui lòng tải lại trang sau vài giây.');
+    }
+  }
   if (res.status === 401) {
     window.dispatchEvent(new Event('phdhub-auth-expired'));
   }
