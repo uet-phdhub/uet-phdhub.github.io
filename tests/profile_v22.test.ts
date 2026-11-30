@@ -369,3 +369,30 @@ test('v2.2 Admin Unlinked Profiles Panel & Quick-Link Email', async () => {
   assert.equal(loginNewPhd.user.role, 'phd_student');
   assert.equal(loginNewPhd.user.phd_student_id, unlinkedPhdId);
 });
+
+test('v2.2.2 D1 100-variable safety: GET /api/phd-students & /api/scientists succeed with 130+ records (chunked IN)', async () => {
+  const admin = await devLogin('ctsv.admin@vnu.edu.vn');
+  // Seed 125 extra PhDs and 125 extra Scientists to exceed Cloudflare D1's 100 SQL bound parameter limit
+  const phdStmts = [];
+  const sciStmts = [];
+  for (let i = 1; i <= 125; i++) {
+    phdStmts.push({
+      sql: `INSERT INTO phd_students (phd_code, full_name, cohort, study_status, is_completed) VALUES (?, ?, 'QH-2025', 'studying', 0)`,
+      args: [`BULK-NCS-${i}`, `Nghiên cứu sinh Bulk ${i}`],
+    });
+    sciStmts.push({
+      sql: `INSERT INTO scientists (full_name, academic_degree, title_display, is_internal, is_supervisor) VALUES (?, 'TS', 'TS', 1, 1)`,
+      args: [`Nhà khoa học Bulk ${i}`],
+    });
+  }
+  await db.batch(phdStmts);
+  await db.batch(sciStmts);
+
+  const phdList = await reqJson('/api/phd-students', {}, admin.token);
+  assert.equal(phdList.status, 200);
+  assert.ok(phdList.json.items.length >= 125, `Expected >= 125 PhDs, got ${phdList.json.items.length}`);
+
+  const sciList = await reqJson('/api/scientists?listType=all', {}, admin.token);
+  assert.equal(sciList.status, 200);
+  assert.ok(sciList.json.items.length >= 125, `Expected >= 125 Scientists, got ${sciList.json.items.length}`);
+});

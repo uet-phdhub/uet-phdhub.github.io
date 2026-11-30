@@ -158,3 +158,28 @@ export async function executeBatch(statements: Array<{ sql: string; args?: any[]
     await db.batch(statements.slice(i, i + DB_BATCH_SIZE), mode);
   }
 }
+
+/**
+ * Safely executes `WHERE col IN (?, ?, ...)` queries in chunks <= 80 bound parameters
+ * so Cloudflare D1's 100-variable limit per SQL query is never exceeded even with 150–10,000 rows.
+ */
+export async function queryInChunks<T = any>(
+  ids: number[],
+  buildQuery: (placeholders: string, chunk: number[]) => { sql: string; args?: any[] },
+  chunkSize = 80
+): Promise<T[]> {
+  const uniqueIds = Array.from(new Set(ids.filter((n) => Number.isFinite(n))));
+  if (uniqueIds.length === 0) return [];
+  const chunks: number[][] = [];
+  for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+    chunks.push(uniqueIds.slice(i, i + chunkSize));
+  }
+  const results = await Promise.all(
+    chunks.map((chunk) => {
+      const ph = chunk.map(() => '?').join(',');
+      const stmt = buildQuery(ph, chunk);
+      return db.execute({ sql: stmt.sql, args: stmt.args ?? chunk });
+    })
+  );
+  return results.flatMap((r) => r.rows as T[]);
+}

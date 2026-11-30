@@ -16,6 +16,32 @@ import { requestsRouter } from './routes/requests.routes';
 import { scientistsRouter } from './routes/scientists.routes';
 import { settingsRouter } from './routes/settings.routes';
 
+function wrapRouterAsync(router: express.Router): express.Router {
+  const stack = (router as any).stack || [];
+  for (const layer of stack) {
+    const routeStack = layer?.route?.stack;
+    if (!Array.isArray(routeStack)) continue;
+    for (const handlerLayer of routeStack) {
+      const fn = handlerLayer?.handle;
+      if (typeof fn === 'function' && fn.length < 4 && !(fn as any).__uetAsyncWrapped) {
+        const wrapped = function (req: any, res: any, next: any) {
+          try {
+            const ret = fn(req, res, next);
+            if (ret && typeof ret.catch === 'function') {
+              ret.catch(next);
+            }
+          } catch (err) {
+            next(err);
+          }
+        };
+        (wrapped as any).__uetAsyncWrapped = true;
+        handlerLayer.handle = wrapped;
+      }
+    }
+  }
+  return router;
+}
+
 export async function createApp(options: { vite?: boolean } = {}) {
   const app = express();
   app.set('trust proxy', 1);
@@ -35,19 +61,23 @@ export async function createApp(options: { vite?: boolean } = {}) {
 
   app.use(express.json({ limit: '5mb' }));
 
-  app.use(healthRouter);
-  app.use(authRouter);
-  app.use(dashboardRouter);
-  app.use(phdRouter);
-  app.use(profileRouter);
-  app.use(scientistsRouter);
-  app.use(documentsRouter);
-  app.use(excelRouter);
-  app.use(formsRouter);
-  app.use(notificationsRouter);
-  app.use(paymentsRouter);
-  app.use(requestsRouter);
-  app.use(settingsRouter);
+  for (const r of [
+    healthRouter,
+    authRouter,
+    dashboardRouter,
+    phdRouter,
+    profileRouter,
+    scientistsRouter,
+    documentsRouter,
+    excelRouter,
+    formsRouter,
+    notificationsRouter,
+    paymentsRouter,
+    requestsRouter,
+    settingsRouter,
+  ]) {
+    app.use(wrapRouterAsync(r));
+  }
 
   app.use((err: any, req: any, res: any, next: any) => {
     if (err?.type === 'entity.too.large') {

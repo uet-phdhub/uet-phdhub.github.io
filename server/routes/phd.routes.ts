@@ -7,7 +7,7 @@ import {
   evaluateScientistResearchCapacity,
 } from '../../shared/regulation3638';
 import type { AuthUser, StudyStatus } from '../../shared/types';
-import { db } from '../db';
+import { db, queryInChunks } from '../db';
 import { authenticateToken, isAdminOrStaff, requireRoles } from '../middlewares/auth';
 import { recordAudit } from '../services/audit';
 import { createNotification } from '../services/email';
@@ -103,44 +103,43 @@ export async function loadEnrichedPhdList(
   if (phds.length === 0) return [];
 
   const ids = phds.map((p) => Number(p.id));
-  const placeholders = ids.map(() => '?').join(',');
 
-  const [supsRes, pubsRes, reportsRes] = await Promise.all([
-    db.execute({
+  const [supsRows, pubsRows, reportsRows] = await Promise.all([
+    queryInChunks(ids, (ph, chunk) => ({
       sql: `SELECT ps.*, s.full_name, s.title_display, s.academic_rank, s.academic_degree, s.work_unit, s.email
             FROM phd_supervisions ps
             JOIN scientists s ON s.id = ps.scientist_id
-            WHERE ps.phd_student_id IN (${placeholders})
+            WHERE ps.phd_student_id IN (${ph})
             ORDER BY CASE ps.role WHEN 'independent' THEN 1 WHEN 'primary' THEN 2 WHEN 'co' THEN 3 ELSE 4 END, ps.id ASC`,
-      args: ids,
-    }),
-    db.execute({
-      sql: `SELECT * FROM phd_publications WHERE phd_student_id IN (${placeholders}) ORDER BY pub_year DESC, id DESC`,
-      args: ids,
-    }),
-    db.execute({
+      args: chunk,
+    })),
+    queryInChunks(ids, (ph, chunk) => ({
+      sql: `SELECT * FROM phd_publications WHERE phd_student_id IN (${ph}) ORDER BY pub_year DESC, id DESC`,
+      args: chunk,
+    })),
+    queryInChunks(ids, (ph, chunk) => ({
       sql: `SELECT id, phd_student_id, academic_term, report_date, thesis_progress_percent, supervisor_status
-            FROM phd_progress_reports WHERE phd_student_id IN (${placeholders}) ORDER BY report_date DESC, id DESC`,
-      args: ids,
-    }),
+            FROM phd_progress_reports WHERE phd_student_id IN (${ph}) ORDER BY report_date DESC, id DESC`,
+      args: chunk,
+    })),
   ]);
 
   const supsMap = new Map<number, any[]>();
-  for (const s of supsRes.rows as any[]) {
+  for (const s of supsRows) {
     const pid = Number(s.phd_student_id);
     if (!supsMap.has(pid)) supsMap.set(pid, []);
     supsMap.get(pid)!.push(s);
   }
 
   const pubsMap = new Map<number, any[]>();
-  for (const pub of pubsRes.rows as any[]) {
+  for (const pub of pubsRows) {
     const pid = Number(pub.phd_student_id);
     if (!pubsMap.has(pid)) pubsMap.set(pid, []);
     pubsMap.get(pid)!.push(pub);
   }
 
   const reportsMap = new Map<number, any[]>();
-  for (const r of reportsRes.rows as any[]) {
+  for (const r of reportsRows) {
     const pid = Number(r.phd_student_id);
     if (!reportsMap.has(pid)) reportsMap.set(pid, []);
     reportsMap.get(pid)!.push(r);

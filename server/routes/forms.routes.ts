@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { evaluateAcademicCoi } from '../../shared/coi';
 import { evaluateScientistResearchCapacity } from '../../shared/regulation3638';
-import { db } from '../db';
+import { db, queryInChunks } from '../db';
 import { authenticateToken, isAdminOrStaff, requirePermission } from '../middlewares/auth';
 import { recordSecretAccess } from '../services/audit';
 import { lookupDoiMetadata } from '../services/doi';
@@ -115,14 +115,14 @@ formsRouter.post('/api/check/coi', authenticateToken, requirePermission('phd:wri
     db.execute({ sql: 'SELECT id, ir_declined_info FROM phd_students WHERE id = ?', args: [phdId] }),
     db.execute({ sql: 'SELECT scientist_id FROM phd_supervisions WHERE phd_student_id = ?', args: [phdId] }),
     db.execute({ sql: 'SELECT authors FROM phd_publications WHERE phd_student_id = ?', args: [phdId] }),
-    db.execute({
-      sql: `SELECT id, full_name, title_display, email, work_unit, is_internal FROM scientists WHERE id IN (${candidateIds.map(() => '?').join(',')})`,
-      args: candidateIds,
-    }),
-    db.execute({
-      sql: `SELECT * FROM scientist_publications WHERE scientist_id IN (${candidateIds.map(() => '?').join(',')})`,
-      args: candidateIds,
-    }),
+    queryInChunks(candidateIds, (ph, chunk) => ({
+      sql: `SELECT id, full_name, title_display, email, work_unit, is_internal FROM scientists WHERE id IN (${ph})`,
+      args: chunk,
+    })).then((rows) => ({ rows })),
+    queryInChunks(candidateIds, (ph, chunk) => ({
+      sql: `SELECT * FROM scientist_publications WHERE scientist_id IN (${ph})`,
+      args: chunk,
+    })).then((rows) => ({ rows })),
   ]);
 
   const phd = phdRow.rows[0] as any;

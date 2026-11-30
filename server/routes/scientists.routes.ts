@@ -6,7 +6,7 @@ import {
   formatTitleDisplay,
 } from '../../shared/regulation3638';
 import type { AuthUser } from '../../shared/types';
-import { db } from '../db';
+import { db, queryInChunks } from '../db';
 import { authenticateToken, isAdminOrStaff, requireRoles } from '../middlewares/auth';
 import { recordAudit } from '../services/audit';
 import { getRegulationConfig } from '../services/settings';
@@ -61,38 +61,41 @@ export async function loadEnrichedScientists(
   if (scientists.length === 0) return [];
 
   const ids = scientists.map((s) => Number(s.id));
-  const ph = ids.map(() => '?').join(',');
+  const idSet = new Set(ids);
 
-  const [pubsRes, supsRes, commRes, irRes] = await Promise.all([
-    db.execute({ sql: `SELECT * FROM scientist_publications WHERE scientist_id IN (${ph}) ORDER BY pub_year DESC, id DESC`, args: ids }),
-    db.execute({
+  const [pubsRows, supsRows, commRows, irRes] = await Promise.all([
+    queryInChunks(ids, (ph, chunk) => ({
+      sql: `SELECT * FROM scientist_publications WHERE scientist_id IN (${ph}) ORDER BY pub_year DESC, id DESC`,
+      args: chunk,
+    })),
+    queryInChunks(ids, (ph, chunk) => ({
       sql: `SELECT ps.*, p.phd_code, p.full_name as phd_name, p.cohort, p.study_status, p.is_completed, p.dissertation_title,
                    f.short_name as faculty_short_name, f.name as faculty_name
             FROM phd_supervisions ps
             JOIN phd_students p ON p.id = ps.phd_student_id
             LEFT JOIN faculties f ON f.id = p.faculty_id
             WHERE ps.scientist_id IN (${ph})`,
-      args: ids,
-    }),
-    db.execute({
+      args: chunk,
+    })),
+    queryInChunks(ids, (ph, chunk) => ({
       sql: `SELECT cm.*, p.phd_code, p.full_name as phd_name
             FROM phd_committee_members cm
             JOIN phd_students p ON p.id = cm.phd_student_id
             WHERE cm.scientist_id IN (${ph})`,
-      args: ids,
-    }),
+      args: chunk,
+    })),
     adminOrStaff
       ? db.execute({
           sql: `SELECT id, phd_code, full_name, ir1_scientist_id, ir2_scientist_id, ir3_scientist_id, ir_due_date, ir_result
                 FROM phd_students
-                WHERE ir1_scientist_id IN (${ph}) OR ir2_scientist_id IN (${ph}) OR ir3_scientist_id IN (${ph})`,
-          args: [...ids, ...ids, ...ids],
+                WHERE ir1_scientist_id IS NOT NULL OR ir2_scientist_id IS NOT NULL OR ir3_scientist_id IS NOT NULL`,
+          args: [],
         })
       : Promise.resolve({ rows: [] }),
   ]);
 
   const pubsMap = new Map<number, any[]>();
-  for (const pub of pubsRes.rows as any[]) {
+  for (const pub of pubsRows) {
     const sid = Number(pub.scientist_id);
     if (!pubsMap.has(sid)) pubsMap.set(sid, []);
     pubsMap.get(sid)!.push({
@@ -109,14 +112,14 @@ export async function loadEnrichedScientists(
   }
 
   const supsMap = new Map<number, any[]>();
-  for (const sup of supsRes.rows as any[]) {
+  for (const sup of supsRows) {
     const sid = Number(sup.scientist_id);
     if (!supsMap.has(sid)) supsMap.set(sid, []);
     supsMap.get(sid)!.push(sup);
   }
 
   const commMap = new Map<number, any[]>();
-  for (const cm of commRes.rows as any[]) {
+  for (const cm of commRows) {
     const sid = Number(cm.scientist_id);
     if (!commMap.has(sid)) commMap.set(sid, []);
     commMap.get(sid)!.push(cm);
@@ -126,7 +129,7 @@ export async function loadEnrichedScientists(
   for (const row of irRes.rows as any[]) {
     for (const col of ['ir1_scientist_id', 'ir2_scientist_id', 'ir3_scientist_id']) {
       const sid = Number(row[col]);
-      if (sid > 0) {
+      if (sid > 0 && idSet.has(sid)) {
         if (!irMap.has(sid)) irMap.set(sid, []);
         irMap.get(sid)!.push({
           phd_student_id: Number(row.id),

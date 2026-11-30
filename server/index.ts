@@ -32,6 +32,10 @@ export async function startServer() {
   setInterval(drainQueue, 30 * 60 * 1000);
 }
 
+process.on('unhandledRejection', (reason) => {
+  console.error('[UET PhDHub] Unhandled promise rejection (kept alive):', reason);
+});
+
 startServer().catch((err) => {
   console.error('[UET PhDHub] Failed to start server:', err);
   process.exit(1);
