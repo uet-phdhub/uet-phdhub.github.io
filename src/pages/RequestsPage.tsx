@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import type { AuthUser, ChangeRequestType } from '../../shared/types';
 import { apiFetch } from '../shared/api';
 import { formatDateTimeVN, formatDateVN } from '../shared/format';
-import { Button, Drawer, Field, Modal, PageTop, Panel, StatusDot, Tag, UnderlineTabs, type StatusTone } from '../shared/ui';
+import { Button, Drawer, Field, Modal, PageTop, Panel, SegmentedControl, StatusDot, Tag, UnderlineTabs, type StatusTone } from '../shared/ui';
 
 type MainTab = 'requests' | 'cycles';
 
@@ -283,25 +283,18 @@ export function RequestsPage({ user, onChanged }: { user: AuthUser; onChanged: (
 
       {tab === 'requests' && (
         <Panel className="overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center gap-2">
-            {[
-              { id: 'all', label: 'Tất cả' },
-              { id: 'submitted', label: 'Chờ CBHD' },
-              { id: 'supervisor_approved', label: 'Chờ CTSV duyệt' },
-              { id: 'approved', label: 'Đã duyệt' },
-              { id: 'rejected', label: 'Từ chối' },
-            ].map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setStatusFilter(f.id)}
-                className={`h-8 px-3 rounded-md text-xs font-medium cursor-pointer transition-colors ${
-                  statusFilter === f.id ? 'bg-[#eff5fc] text-[#034ea1]' : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
+          <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <SegmentedControl
+              value={statusFilter}
+              onChange={setStatusFilter}
+              items={[
+                { value: 'all', label: 'Tất cả' },
+                { value: 'submitted', label: 'Chờ CBHD' },
+                { value: 'supervisor_approved', label: 'Chờ CTSV duyệt' },
+                { value: 'approved', label: 'Đã duyệt' },
+                { value: 'rejected', label: 'Từ chối' },
+              ]}
+            />
           </div>
 
           <div className="overflow-x-auto">
@@ -310,16 +303,16 @@ export function RequestsPage({ user, onChanged }: { user: AuthUser; onChanged: (
                 <tr>
                   <th className="px-4 py-2.5">Loại yêu cầu</th>
                   <th className="px-3 py-2.5">Đối tượng</th>
-                  <th className="px-3 py-2.5">Lý do</th>
+                  <th className="hidden md:table-cell px-3 py-2.5">Lý do</th>
                   <th className="px-3 py-2.5">Trạng thái</th>
-                  <th className="px-4 py-2.5 text-right">Ngày gửi</th>
+                  <th className="hidden sm:table-cell px-4 py-2.5 text-right">Ngày gửi</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan={5} className="px-4 py-10 text-center text-xs text-slate-400">Đang tải...</td></tr>
+                  <tr><td colSpan={5} className="px-4 py-10 text-center text-xs text-slate-500">Đang tải...</td></tr>
                 ) : requests.length === 0 ? (
-                  <tr><td colSpan={5} className="px-4 py-10 text-center text-xs text-slate-400">Chưa có yêu cầu nào.</td></tr>
+                  <tr><td colSpan={5} className="px-4 py-10 text-center text-xs text-slate-500">Chưa có yêu cầu nào.</td></tr>
                 ) : (
                   requests.map((r) => (
                     <tr
@@ -336,12 +329,12 @@ export function RequestsPage({ user, onChanged }: { user: AuthUser; onChanged: (
                         {r.request_type === 'account_claim' ? (
                           <div>
                             <div className="font-medium text-slate-800">{r.payload?.target_label || 'Hồ sơ liên kết'}</div>
-                            <div className="mono text-[11px] text-[#034ea1]">{r.payload?.email || '—'}</div>
+                            <div className="mono text-xs text-[#034ea1]">{r.payload?.email || '—'}</div>
                           </div>
                         ) : r.phd_code ? (
                           <div>
                             <div className="font-medium text-slate-800">{r.phd_name}</div>
-                            <div className="mono text-[11px] text-[#034ea1]">{r.phd_code}</div>
+                            <div className="mono text-xs text-[#034ea1]">{r.phd_code}</div>
                           </div>
                         ) : (
                           <div className="font-medium text-slate-800">
@@ -349,11 +342,11 @@ export function RequestsPage({ user, onChanged }: { user: AuthUser; onChanged: (
                           </div>
                         )}
                       </td>
-                      <td className="px-3 py-3 text-xs text-slate-600 max-w-[280px] truncate">{r.reason}</td>
+                      <td className="hidden md:table-cell px-3 py-3 text-xs text-slate-600 max-w-[300px] truncate">{r.reason}</td>
                       <td className="px-3 py-3">
                         <StatusDot tone={reqStatusTone(r.status)}>{r.statusLabel}</StatusDot>
                       </td>
-                      <td className="px-4 py-3 text-right mono text-[11px] text-slate-400 whitespace-nowrap">
+                      <td className="hidden sm:table-cell px-4 py-3 text-right mono text-xs text-slate-500 whitespace-nowrap">
                         {formatDateTimeVN(r.created_at)}
                       </td>
                     </tr>

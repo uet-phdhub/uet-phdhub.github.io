@@ -6,7 +6,7 @@ import type { EmailTemplateItem, FeeRateItem, PublicationType, Regulation3638Con
 import type { AppCatalogs } from '../App';
 import { apiFetch, downloadBlob } from '../shared/api';
 import { formatDateTimeVN, formatDateVN } from '../shared/format';
-import { Button, Drawer, Field, PageTop, Panel, StatusDot, Tag, UnderlineTabs } from '../shared/ui';
+import { Button, Drawer, Field, PageTop, Panel, SegmentedControl, StatusDot, Tag, UnderlineTabs } from '../shared/ui';
 
 type SettingsTab = 'regulation' | 'catalogs' | 'fees' | 'users' | 'templates' | 'system';
 
@@ -391,10 +391,10 @@ export function SettingsPage({
               <div className="px-5 py-3.5 border-b border-slate-200">
                 <h2 className="font-display text-sm font-semibold text-slate-900">Phiên bản Quy chế ({versions.length})</h2>
               </div>
-              <form onSubmit={handleAddVersion} className="p-3.5 border-b border-slate-100 bg-slate-50/50 grid grid-cols-12 gap-2">
-                <input required placeholder="Mã (VD: 2027/QĐ)" className="col-span-4" value={newVer.code} onChange={(e) => setNewVer({ ...newVer, code: e.target.value })} />
-                <input required placeholder="Tên phiên bản" className="col-span-5" value={newVer.name} onChange={(e) => setNewVer({ ...newVer, name: e.target.value })} />
-                <Button type="submit" size="sm" variant="primary" className="col-span-3" leadingIcon={<Plus size={12} />}>Nhân bản</Button>
+              <form onSubmit={handleAddVersion} className="p-3.5 border-b border-slate-100 bg-slate-50/50 grid grid-cols-1 sm:grid-cols-12 gap-2">
+                <input required placeholder="Mã (VD: 2027/QĐ)" className="sm:col-span-4" value={newVer.code} onChange={(e) => setNewVer({ ...newVer, code: e.target.value })} />
+                <input required placeholder="Tên phiên bản" className="sm:col-span-5" value={newVer.name} onChange={(e) => setNewVer({ ...newVer, name: e.target.value })} />
+                <Button type="submit" variant="primary" className="sm:col-span-3" leadingIcon={<Plus size={12} />}>Nhân bản</Button>
               </form>
               <div className="divide-y divide-slate-100 text-xs">
                 {versions.map((v) => (
@@ -413,14 +413,14 @@ export function SettingsPage({
               <div className="px-5 py-3.5 border-b border-slate-200">
                 <h2 className="font-display text-sm font-semibold text-slate-900">Khóa / Đợt tuyển sinh ({cohorts.length})</h2>
               </div>
-              <form onSubmit={handleAddCohort} className="p-3.5 border-b border-slate-100 bg-slate-50/50 grid grid-cols-12 gap-2">
-                <input required placeholder="QH-2026-Đợt 2" className="col-span-4" value={newCohort.code} onChange={(e) => setNewCohort({ ...newCohort, code: e.target.value })} />
-                <input type="date" className="col-span-3" value={newCohort.start_date} onChange={(e) => setNewCohort({ ...newCohort, start_date: e.target.value })} />
-                <select className="col-span-3" value={newCohort.regulation_version_id} onChange={(e) => setNewCohort({ ...newCohort, regulation_version_id: e.target.value })}>
+              <form onSubmit={handleAddCohort} className="p-3.5 border-b border-slate-100 bg-slate-50/50 grid grid-cols-1 sm:grid-cols-12 gap-2">
+                <input required placeholder="QH-2026-Đợt 2" className="sm:col-span-4" value={newCohort.code} onChange={(e) => setNewCohort({ ...newCohort, code: e.target.value })} />
+                <input type="date" className="sm:col-span-3" value={newCohort.start_date} onChange={(e) => setNewCohort({ ...newCohort, start_date: e.target.value })} />
+                <select className="sm:col-span-3" value={newCohort.regulation_version_id} onChange={(e) => setNewCohort({ ...newCohort, regulation_version_id: e.target.value })}>
                   <option value="">Quy chế</option>
                   {versions.map((v) => <option key={v.id} value={v.id}>{v.code}</option>)}
                 </select>
-                <Button type="submit" size="sm" variant="primary" className="col-span-2">Thêm</Button>
+                <Button type="submit" variant="primary" className="sm:col-span-2">Thêm</Button>
               </form>
               <div className="divide-y divide-slate-100 text-xs max-h-[260px] overflow-y-auto">
                 {cohorts.map((c) => (
@@ -445,10 +445,10 @@ export function SettingsPage({
             <div className="px-5 py-3.5 border-b border-slate-200">
               <h2 className="font-display text-sm font-semibold text-slate-900">Khoa / Viện ({catalogs.faculties.length})</h2>
             </div>
-            <form onSubmit={handleAddFaculty} className="p-3.5 border-b border-slate-100 grid grid-cols-12 gap-2 bg-slate-50/50">
-              <input required placeholder="Mã (FIT)" className="col-span-3" value={newFac.code} onChange={(e) => setNewFac({ ...newFac, code: e.target.value })} />
-              <input required placeholder="Tên Khoa / Viện" className="col-span-6" value={newFac.name} onChange={(e) => setNewFac({ ...newFac, name: e.target.value })} />
-              <Button type="submit" size="sm" variant="primary" className="col-span-3">Thêm</Button>
+            <form onSubmit={handleAddFaculty} className="p-3.5 border-b border-slate-100 grid grid-cols-1 sm:grid-cols-12 gap-2 bg-slate-50/50">
+              <input required placeholder="Mã (FIT)" className="sm:col-span-3" value={newFac.code} onChange={(e) => setNewFac({ ...newFac, code: e.target.value })} />
+              <input required placeholder="Tên Khoa / Viện" className="sm:col-span-6" value={newFac.name} onChange={(e) => setNewFac({ ...newFac, name: e.target.value })} />
+              <Button type="submit" variant="primary" className="sm:col-span-3">Thêm</Button>
             </form>
             <div className="divide-y divide-slate-100 text-xs">
               {catalogs.faculties.map((f) => (
@@ -476,14 +476,14 @@ export function SettingsPage({
             <div className="px-5 py-3.5 border-b border-slate-200">
               <h2 className="font-display text-sm font-semibold text-slate-900">Ngành đào tạo ({catalogs.majors.length})</h2>
             </div>
-            <form onSubmit={handleAddMajor} className="p-3.5 border-b border-slate-100 grid grid-cols-12 gap-2 bg-slate-50/50">
-              <input required placeholder="Mã ngành" className="col-span-3" value={newMajor.code} onChange={(e) => setNewMajor({ ...newMajor, code: e.target.value })} />
-              <input required placeholder="Tên ngành" className="col-span-4" value={newMajor.name} onChange={(e) => setNewMajor({ ...newMajor, name: e.target.value })} />
-              <select required className="col-span-3" value={newMajor.faculty_id} onChange={(e) => setNewMajor({ ...newMajor, faculty_id: e.target.value })}>
+            <form onSubmit={handleAddMajor} className="p-3.5 border-b border-slate-100 grid grid-cols-1 sm:grid-cols-12 gap-2 bg-slate-50/50">
+              <input required placeholder="Mã ngành" className="sm:col-span-3" value={newMajor.code} onChange={(e) => setNewMajor({ ...newMajor, code: e.target.value })} />
+              <input required placeholder="Tên ngành" className="sm:col-span-4" value={newMajor.name} onChange={(e) => setNewMajor({ ...newMajor, name: e.target.value })} />
+              <select required className="sm:col-span-3" value={newMajor.faculty_id} onChange={(e) => setNewMajor({ ...newMajor, faculty_id: e.target.value })}>
                 <option value="">Khoa</option>
                 {catalogs.faculties.map((f) => <option key={f.id} value={f.id}>{f.code}</option>)}
               </select>
-              <Button type="submit" size="sm" variant="primary" className="col-span-2">Thêm</Button>
+              <Button type="submit" variant="primary" className="sm:col-span-2">Thêm</Button>
             </form>
             <div className="divide-y divide-slate-100 text-xs">
               {catalogs.majors.map((m) => (
@@ -625,26 +625,14 @@ export function SettingsPage({
                   <Tag tone="neutral">Nhà khoa học: {unlinkedData.counts.unlinkedScientists}</Tag>
                   <Tag tone="info">Chưa đăng nhập: {unlinkedData.counts.neverLoggedInUsers}</Tag>
                 </div>
-                <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-md text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setUnlinkedView('phd')}
-                    className={`px-2.5 py-1 rounded cursor-pointer font-medium ${
-                      unlinkedView === 'phd' ? 'bg-white text-[#034ea1] shadow-xs' : 'text-slate-600'
-                    }`}
-                  >
-                    NCS ({unlinkedData.counts.unlinkedActivePhds})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setUnlinkedView('scientist')}
-                    className={`px-2.5 py-1 rounded cursor-pointer font-medium ${
-                      unlinkedView === 'scientist' ? 'bg-white text-[#034ea1] shadow-xs' : 'text-slate-600'
-                    }`}
-                  >
-                    Cán bộ ({unlinkedData.counts.unlinkedScientists})
-                  </button>
-                </div>
+                <SegmentedControl<'phd' | 'scientist'>
+                  value={unlinkedView}
+                  onChange={setUnlinkedView}
+                  items={[
+                    { value: 'phd', label: 'NCS', count: unlinkedData.counts.unlinkedActivePhds },
+                    { value: 'scientist', label: 'Cán bộ', count: unlinkedData.counts.unlinkedScientists },
+                  ]}
+                />
               </div>
               <div className="overflow-x-auto max-h-[300px]">
                 <table className="uet-table">
@@ -681,7 +669,7 @@ export function SettingsPage({
                               <div className="flex items-center justify-end gap-1.5">
                                 <input
                                   type="email"
-                                  className="!w-52 !h-7 text-xs"
+                                  className="input-sm w-full sm:!w-52"
                                   placeholder="ten@vnu.edu.vn"
                                   value={quickEmails[key] || ''}
                                   onChange={(e) => setQuickEmails((prev) => ({ ...prev, [key]: e.target.value }))}

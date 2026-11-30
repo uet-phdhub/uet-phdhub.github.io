@@ -28,7 +28,7 @@ import type { AuthUser, AuthorRole, PublicationType, StudyStatus, SupervisionRol
 import type { AppCatalogs } from '../App';
 import { apiFetch, downloadBlob } from '../shared/api';
 import { copyValue, formatDateVN } from '../shared/format';
-import { Button, ConfirmDialog, Field, PageTop, Panel, StatusDot, Tag } from '../shared/ui';
+import { Button, ConfirmDialog, Field, MetricStrip, PageTop, Panel, StatusDot, Tag } from '../shared/ui';
 
 function maskSecret(val?: string | null): string {
   const s = String(val || '').trim();
@@ -229,41 +229,35 @@ export function SupervisorPortalPage({ user: _user, catalogs }: { user: AuthUser
         </Panel>
       )}
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-lg px-5 py-4">
-          <div className="text-xs font-medium text-slate-500">Quota hướng dẫn</div>
-          <div className="mt-2 flex items-baseline gap-2 tabular">
-            <span className="font-display text-2xl font-semibold text-slate-900">{q.equivalentLoad}</span>
-            <span className="text-xs text-slate-400">/ {q.effectiveQuota} NCS</span>
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-lg px-5 py-4">
-          <div className="text-xs font-medium text-slate-500">Giờ chuẩn hướng dẫn</div>
-          <div className="mt-2 font-display text-2xl font-semibold text-[#034ea1] tabular">{q.standardHours}g</div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-lg px-5 py-4">
-          <div className="text-xs font-medium text-slate-500">
-            Điểm 3638 ({r.fromYear}–{r.toYear})
-          </div>
-          <div className="mt-2 flex items-baseline gap-2 tabular">
-            <span className="font-display text-2xl font-semibold text-emerald-700">{r.totalPoints}đ</span>
-            <span className="text-xs text-slate-400">{r.wosScopusInWindow} WoS</span>
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-lg px-5 py-4">
-          <div className="text-xs font-medium text-slate-500">Trạng thái định mức</div>
-          <div className="mt-2.5 text-xs font-semibold text-slate-800">
-            {q.isSpecialApproved
-              ? `Tăng trần: ${q.effectiveQuota} NCS`
+      <MetricStrip
+        items={[
+          {
+            label: 'Quota hướng dẫn',
+            value: q.equivalentLoad,
+            sub: `/ ${q.effectiveQuota} NCS`,
+          },
+          {
+            label: 'Giờ chuẩn hướng dẫn',
+            value: `${Number(q.standardHours || 0).toLocaleString('vi-VN')}g`,
+            valueClassName: 'text-[#034ea1]',
+          },
+          {
+            label: `Điểm 3638 (${r.fromYear}–${r.toYear})`,
+            value: `${r.totalPoints}đ`,
+            sub: `${r.wosScopusInWindow} WoS`,
+            valueClassName: 'text-emerald-700',
+          },
+          {
+            label: 'Trạng thái định mức',
+            value: q.isSpecialApproved
+              ? `Tăng trần: ${q.effectiveQuota}`
               : q.eligibleForSpecialRequest
                 ? 'Đủ ĐK xin tăng trần'
-                : 'Định mức chuẩn'}
-          </div>
-        </div>
-      </div>
+                : 'Định mức chuẩn',
+            valueClassName: 'text-base',
+          },
+        ]}
+      />
 
       <Panel className="overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200">

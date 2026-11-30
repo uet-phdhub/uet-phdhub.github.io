@@ -1,4 +1,5 @@
 import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
   AlertTriangle,
@@ -7,8 +8,10 @@ import {
   CheckCircle2,
   ChevronDown,
   LogOut,
+  Menu,
   Search,
   UserCircle,
+  X,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { HashRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -79,7 +82,7 @@ function TopNavLink({ to, label, active, badge }: { to: string; label: string; a
     <Link
       to={to}
       className={cn(
-        'h-10 inline-flex items-center gap-1.5 px-3 text-[13px] border-b-2 transition-colors whitespace-nowrap',
+        'h-10 inline-flex items-center gap-1.5 px-3 first:pl-0 text-[13px] border-b-2 transition-colors whitespace-nowrap',
         active
           ? 'border-[#034ea1] text-[#034ea1] font-semibold'
           : 'border-transparent text-slate-600 font-medium hover:text-slate-900'
@@ -87,7 +90,7 @@ function TopNavLink({ to, label, active, badge }: { to: string; label: string; a
     >
       <span>{label}</span>
       {badge !== undefined && badge > 0 && (
-        <span className="tabular text-[10px] font-semibold px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-900">
+        <span className="tabular text-[11px] font-semibold px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-900">
           {badge}
         </span>
       )}
@@ -117,6 +120,7 @@ function AuthenticatedShell({
   const location = useLocation();
   const navigate = useNavigate();
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const isStaff = user.role === 'admin' || user.role === 'staff';
   const isSupervisorView =
@@ -131,48 +135,91 @@ function AuthenticatedShell({
         ? '/me'
         : '/profile';
 
+  const navItems: Array<{ to: string; label: string; active: boolean; badge?: number }> =
+    isStaff && !isSupervisorView
+      ? [
+          { to: '/', label: 'Tổng quan', active: location.pathname === '/' },
+          { to: '/ncs', label: 'Nghiên cứu sinh', active: location.pathname.startsWith('/ncs') },
+          { to: '/scientists', label: 'Cán bộ & Hội đồng', active: location.pathname.startsWith('/scientists') },
+          { to: '/requests', label: 'Phê duyệt', active: location.pathname.startsWith('/requests'), badge: pendingRequests },
+          { to: '/import', label: 'Thù lao & Excel', active: location.pathname.startsWith('/import') },
+          { to: '/notifications', label: 'Thông báo', active: location.pathname.startsWith('/notifications') },
+          { to: '/settings', label: 'Quản trị', active: location.pathname.startsWith('/settings') },
+        ]
+      : user.role === 'supervisor' || isSupervisorView
+        ? [
+            { to: '/supervisor', label: 'Trang CBHD', active: location.pathname === '/supervisor' },
+            { to: '/ncs?view=supervisor', label: 'NCS hướng dẫn', active: location.pathname.startsWith('/ncs') },
+            { to: '/requests', label: 'Phê duyệt', active: location.pathname.startsWith('/requests'), badge: pendingRequests },
+            { to: '/notifications', label: 'Thông báo', active: location.pathname.startsWith('/notifications') },
+          ]
+        : [
+            ...(user.phd_student_id
+              ? [
+                  { to: '/me', label: 'Tổng quan', active: location.pathname === '/me' },
+                  { to: `/ncs/${user.phd_student_id}`, label: 'Hồ sơ chi tiết', active: location.pathname.startsWith('/ncs') },
+                ]
+              : []),
+            { to: '/requests', label: 'Yêu cầu', active: location.pathname.startsWith('/requests') },
+            { to: '/notifications', label: 'Thông báo', active: location.pathname.startsWith('/notifications') },
+          ];
+
   const banner = catalogs.systemBanner;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#f8fafc]">
-      {/* Official UET Blue Header — Compact & Uncluttered */}
+    <div className="min-h-screen flex flex-col bg-[#f6f8fa]">
+      {/* Official UET Blue Header — Compact, Crisp & Responsive */}
       <header className="uet-header text-white sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-          <Link to={defaultRoute} className="min-w-0 hover:opacity-95 transition-opacity">
-            <UetBrand />
-          </Link>
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="md:hidden w-9 h-9 -ml-1.5 rounded-md hover:bg-white/15 inline-flex items-center justify-center text-white cursor-pointer shrink-0"
+              aria-label="Mở menu điều hướng"
+            >
+              <Menu size={19} />
+            </button>
+            <Link to={defaultRoute} className="min-w-0 hover:opacity-95 transition-opacity">
+              <UetBrand />
+            </Link>
+          </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setCmdOpen(true)}
-              className="h-8 px-2.5 rounded-md bg-white/12 hover:bg-white/20 text-white/90 text-xs inline-flex items-center gap-2 cursor-pointer transition-colors"
+              className="h-9 px-2.5 sm:px-3 rounded-md bg-white/10 hover:bg-white/18 border border-white/20 text-white text-xs inline-flex items-center gap-2 cursor-pointer transition-colors"
               title="Tìm nhanh (Ctrl + K)"
+              aria-label="Tìm nhanh"
             >
-              <Search size={14} />
-              <span className="hidden md:inline text-white/80">Tìm nhanh</span>
-              <kbd className="hidden md:inline font-mono text-[10px] text-white/75 bg-white/10 px-1 rounded">Ctrl K</kbd>
+              <Search size={14} className="text-white/90" />
+              <span className="hidden sm:inline text-white/90 font-medium">Tìm nhanh</span>
+              <kbd className="hidden lg:inline font-mono text-[11px] leading-none text-white/90 bg-white/15 border border-white/20 px-1.5 py-0.5 rounded">
+                Ctrl K
+              </kbd>
             </button>
 
             {canSwitchRole && (
               <button
                 type="button"
                 onClick={() => navigate(isSupervisorView ? '/' : '/supervisor')}
-                className="h-8 px-2.5 rounded-md bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="hidden sm:inline-flex h-9 px-2.5 rounded-md bg-white/10 hover:bg-white/18 border border-white/20 text-xs font-medium text-white items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <ArrowLeftRight size={13} />
-                <span className="hidden sm:inline">{isSupervisorView ? 'Phòng CTSV' : 'Trang CBHD'}</span>
+                <span>{isSupervisorView ? 'Phòng CTSV' : 'Trang CBHD'}</span>
               </button>
             )}
 
             <Link
               to="/notifications"
-              className="relative w-8 h-8 rounded-md hover:bg-white/15 inline-flex items-center justify-center text-white transition-colors"
+              className="relative w-9 h-9 rounded-md hover:bg-white/15 inline-flex items-center justify-center text-white transition-colors"
               title="Thông báo"
+              aria-label="Thông báo"
             >
               <Bell size={16} />
               {unreadCount > 0 && (
-                <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-rose-400 ring-2 ring-[#075fc7]" />
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-400 ring-2 ring-[#075fc7]" />
               )}
             </Link>
 
@@ -180,26 +227,26 @@ function AuthenticatedShell({
               <DropdownMenu.Trigger asChild>
                 <button
                   type="button"
-                  className="h-8 pl-1.5 pr-2 rounded-md hover:bg-white/15 inline-flex items-center gap-2 text-xs text-white cursor-pointer transition-colors"
+                  className="h-9 pl-1.5 pr-2 rounded-md hover:bg-white/15 inline-flex items-center gap-2 text-xs text-white cursor-pointer transition-colors"
                 >
-                  <span className="w-6 h-6 rounded-full bg-white/20 text-[11px] font-semibold flex items-center justify-center">
+                  <span className="w-6 h-6 rounded-full bg-white/20 text-xs font-semibold flex items-center justify-center shrink-0">
                     {user.name.trim().slice(0, 1).toUpperCase()}
                   </span>
-                  <span className="hidden md:inline font-medium max-w-[140px] truncate">{user.name}</span>
-                  <ChevronDown size={13} className="text-white/75" />
+                  <span className="hidden md:inline font-medium max-w-[150px] truncate">{user.name}</span>
+                  <ChevronDown size={13} className="text-white/80" />
                 </button>
               </DropdownMenu.Trigger>
               <DropdownMenu.Portal>
                 <DropdownMenu.Content align="end" sideOffset={8} className="z-50 w-56 rounded-lg border border-slate-200 bg-white p-1.5 shadow-lg text-xs">
                   <div className="px-2.5 py-2 border-b border-slate-100 mb-1">
                     <div className="font-semibold text-slate-900 truncate">{user.name}</div>
-                    <div className="text-[11px] text-slate-500 truncate">{ROLE_LABELS[user.role] || user.role}</div>
+                    <div className="text-xs text-slate-500 truncate">{ROLE_LABELS[user.role] || user.role}</div>
                   </div>
                   <DropdownMenu.Item
                     onSelect={() => navigate('/profile')}
                     className="flex items-center gap-2 px-2.5 py-2 rounded text-slate-700 hover:bg-slate-100 cursor-pointer outline-none"
                   >
-                    <UserCircle size={13} />
+                    <UserCircle size={14} />
                     <span>Hồ sơ cá nhân</span>
                   </DropdownMenu.Item>
                   {canSwitchRole && (
@@ -207,7 +254,7 @@ function AuthenticatedShell({
                       onSelect={() => navigate(isSupervisorView ? '/' : '/supervisor')}
                       className="flex items-center gap-2 px-2.5 py-2 rounded text-slate-700 hover:bg-slate-100 cursor-pointer outline-none"
                     >
-                      <ArrowLeftRight size={13} />
+                      <ArrowLeftRight size={14} />
                       <span>{isSupervisorView ? 'Về Phòng CTSV' : 'Sang Trang CBHD'}</span>
                     </DropdownMenu.Item>
                   )}
@@ -215,7 +262,7 @@ function AuthenticatedShell({
                     onSelect={onLogout}
                     className="flex items-center gap-2 px-2.5 py-2 rounded text-rose-700 hover:bg-rose-50 cursor-pointer outline-none"
                   >
-                    <LogOut size={13} />
+                    <LogOut size={14} />
                     <span>Đăng xuất</span>
                   </DropdownMenu.Item>
                 </DropdownMenu.Content>
@@ -224,57 +271,120 @@ function AuthenticatedShell({
           </div>
         </div>
 
-        {/* Single Crisp Horizontal Navigation Strip (Max 7 items) */}
-        <nav className="bg-white border-b border-slate-200 text-slate-800">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {isStaff && !isSupervisorView && (
-              <>
-                <TopNavLink to="/" label="Tổng quan" active={location.pathname === '/'} />
-                <TopNavLink to="/ncs" label="Nghiên cứu sinh" active={location.pathname.startsWith('/ncs')} />
-                <TopNavLink to="/scientists" label="Cán bộ & Hội đồng" active={location.pathname.startsWith('/scientists')} />
-                <TopNavLink to="/requests" label="Phê duyệt" active={location.pathname.startsWith('/requests')} badge={pendingRequests} />
-                <TopNavLink to="/import" label="Thù lao & Excel" active={location.pathname.startsWith('/import')} />
-                <TopNavLink to="/notifications" label="Thông báo" active={location.pathname.startsWith('/notifications')} />
-                <TopNavLink to="/settings" label="Quản trị" active={location.pathname.startsWith('/settings')} />
-              </>
-            )}
-
-            {(user.role === 'supervisor' || isSupervisorView) && (
-              <>
-                <TopNavLink to="/supervisor" label="Trang CBHD" active={location.pathname === '/supervisor'} />
-                <TopNavLink to="/ncs?view=supervisor" label="NCS hướng dẫn" active={location.pathname.startsWith('/ncs')} />
-                <TopNavLink to="/requests" label="Phê duyệt" active={location.pathname.startsWith('/requests')} badge={pendingRequests} />
-                <TopNavLink to="/notifications" label="Thông báo" active={location.pathname.startsWith('/notifications')} />
-              </>
-            )}
-
-            {user.role === 'phd_student' && (
-              <>
-                {user.phd_student_id && (
-                  <>
-                    <TopNavLink to="/me" label="Tổng quan" active={location.pathname === '/me'} />
-                    <TopNavLink to={`/ncs/${user.phd_student_id}`} label="Hồ sơ chi tiết" active={location.pathname.startsWith('/ncs')} />
-                  </>
-                )}
-                <TopNavLink to="/requests" label="Yêu cầu" active={location.pathname.startsWith('/requests')} />
-                <TopNavLink to="/notifications" label="Thông báo" active={location.pathname.startsWith('/notifications')} />
-              </>
-            )}
+        {/* Desktop & Tablet Horizontal Navigation Strip — Aligned Pixel-for-Pixel with Logo & PageTop */}
+        <nav className="hidden md:block bg-white border-b border-slate-200 text-slate-800" aria-label="Điều hướng chính">
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8 flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {navItems.map((item) => (
+              <TopNavLink key={item.to} to={item.to} label={item.label} active={item.active} badge={item.badge} />
+            ))}
           </div>
         </nav>
       </header>
+
+      {/* Mobile Navigation Drawer (< md) */}
+      <DialogPrimitive.Root open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay className="uet-overlay md:hidden" />
+          <DialogPrimitive.Content className="uet-mobile-nav-drawer md:hidden">
+            <div className="uet-header text-white px-4 h-14 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <img
+                  src={`${import.meta.env.BASE_URL}logo_uet.webp`}
+                  alt="Logo UET"
+                  className="w-7 h-7 rounded-full bg-white p-[1px] object-contain shrink-0"
+                />
+                <span className="text-xs font-bold tracking-wide uppercase truncate">Trường ĐH Công nghệ</span>
+              </div>
+              <DialogPrimitive.Close
+                aria-label="Đóng menu"
+                className="w-8 h-8 rounded-md hover:bg-white/15 inline-flex items-center justify-center text-white cursor-pointer"
+              >
+                <X size={16} />
+              </DialogPrimitive.Close>
+            </div>
+            <div className="p-3 flex-1 overflow-y-auto space-y-1">
+              {navItems.map((item) => (
+                <button
+                  key={item.to}
+                  type="button"
+                  onClick={() => {
+                    setMobileNavOpen(false);
+                    navigate(item.to);
+                  }}
+                  className={cn(
+                    'w-full px-3 py-2.5 rounded-md text-left text-[13px] flex items-center justify-between gap-2 cursor-pointer transition-colors',
+                    item.active
+                      ? 'bg-[#eff5fc] text-[#034ea1] font-semibold'
+                      : 'text-slate-700 hover:bg-slate-100 font-medium'
+                  )}
+                >
+                  <span>{item.label}</span>
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <span className="tabular text-xs font-semibold px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-900">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              ))}
+              <div className="pt-2 mt-2 border-t border-slate-200 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileNavOpen(false);
+                    navigate('/profile');
+                  }}
+                  className="w-full px-3 py-2.5 rounded-md text-left text-[13px] text-slate-700 hover:bg-slate-100 font-medium flex items-center gap-2 cursor-pointer"
+                >
+                  <UserCircle size={15} className="text-slate-500" />
+                  <span>Hồ sơ cá nhân</span>
+                </button>
+                {canSwitchRole && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileNavOpen(false);
+                      navigate(isSupervisorView ? '/' : '/supervisor');
+                    }}
+                    className="w-full px-3 py-2.5 rounded-md text-left text-[13px] text-slate-700 hover:bg-slate-100 font-medium flex items-center gap-2 cursor-pointer"
+                  >
+                    <ArrowLeftRight size={15} className="text-slate-500" />
+                    <span>{isSupervisorView ? 'Về Phòng CTSV' : 'Sang Trang CBHD'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="p-3 border-t border-slate-200 bg-slate-50 text-xs text-slate-600 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-semibold text-slate-900 truncate">{user.name}</div>
+                <div className="text-slate-500 truncate">{ROLE_LABELS[user.role] || user.role}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  onLogout();
+                }}
+                className="p-2 rounded-md text-rose-700 hover:bg-rose-50 cursor-pointer shrink-0"
+                title="Đăng xuất"
+              >
+                <LogOut size={15} />
+              </button>
+            </div>
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
 
       {/* Optional System Maintenance / Announcement Banner */}
       {(banner?.maintenanceMode || banner?.bannerText) && (
         <div
           className={cn(
-            'border-b text-xs px-4 sm:px-6 py-2',
+            'border-b text-xs py-2',
             banner.maintenanceMode || banner.bannerTone === 'warning'
               ? 'bg-amber-50 border-amber-200 text-amber-950'
               : 'bg-[#eff5fc] border-[#d2e4f8] text-[#034ea1]'
           )}
         >
-          <div className="max-w-7xl mx-auto flex items-center gap-2">
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8 flex items-center gap-2">
             <AlertTriangle size={13} className="shrink-0" />
             <span>
               {banner.maintenanceMode ? `[Chế độ bảo trì đang bật] ${banner.maintenanceMessage}` : banner.bannerText}
@@ -283,8 +393,8 @@ function AuthenticatedShell({
         </div>
       )}
 
-      {/* Airy Centered Workspace */}
-      <main className="workspace-content flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-6">
+      {/* Adaptive Centered Workspace (1440px cap on wide 1920px+ office monitors) */}
+      <main className="workspace-content flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8 py-5 sm:py-6">
         <Routes>
           <Route path="/" element={isStaff ? <DashboardPage user={user} /> : <Navigate to={defaultRoute} replace />} />
           <Route path="/me" element={user.phd_student_id ? <PhdPortalPage user={user} /> : <Navigate to={defaultRoute} replace />} />
@@ -301,8 +411,8 @@ function AuthenticatedShell({
         </Routes>
       </main>
 
-      <footer className="border-t border-slate-200 bg-white px-6 py-3 text-xs text-slate-400">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+      <footer className="border-t border-slate-200 bg-white py-3 text-xs text-slate-500">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
           <span>Trường Đại học Công nghệ — ĐHQGHN · Phòng Công tác sinh viên</span>
           <span>Quy chế 3638/QĐ-ĐHQGHN</span>
         </div>
@@ -424,15 +534,15 @@ function LoginScreen({ onLoggedIn }: { onLoggedIn: (token: string, user: AuthUse
   const hasRealGoogleId = Boolean(GOOGLE_CLIENT_ID && !GOOGLE_CLIENT_ID.includes('mock'));
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#f8fafc]">
+    <div className="min-h-screen flex flex-col bg-[#f6f8fa]">
       <header className="uet-header text-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8 h-14 flex items-center">
           <UetBrand />
         </div>
       </header>
 
       <main className="flex-1 flex items-center justify-center px-4 py-12">
-        <div className={cn('w-full bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-5', claimState ? 'max-w-md' : 'max-w-sm')}>
+        <div className={cn('uet-login-card w-full bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-5', claimState ? 'max-w-md' : 'max-w-sm')}>
           {claimState ? (
             <div className="space-y-4">
               <div className="space-y-1">

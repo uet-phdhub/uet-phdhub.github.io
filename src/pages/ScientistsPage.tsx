@@ -292,12 +292,12 @@ export function ScientistsPage({ user: _user, catalogs }: { user: AuthUser; cata
         cell: ({ row }) => {
           const s = row.original;
           return (
-            <div className="leading-tight min-w-[180px]">
+            <div className="leading-tight min-w-[165px]">
               <div className="font-semibold text-slate-900">
-                <span className="text-slate-500 font-normal mr-1">{s.title_display}</span>
+                <span className="text-slate-600 font-normal mr-1">{s.title_display}</span>
                 {s.full_name}
               </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">
+              <div className="text-xs text-slate-500 mt-0.5">
                 {s.is_internal ? 'Trong UET' : 'Ngoài Trường'}
               </div>
             </div>
@@ -308,11 +308,11 @@ export function ScientistsPage({ user: _user, catalogs }: { user: AuthUser; cata
         id: 'work_unit',
         accessorKey: 'work_unit',
         header: 'Chuyên ngành & Đơn vị',
-        meta: { label: 'Đơn vị công tác' },
+        meta: { label: 'Đơn vị công tác', hideOn: 'md' },
         cell: ({ row }) => (
-          <div className="max-w-[260px] leading-snug">
+          <div className="max-w-[260px] xl:max-w-[380px] leading-snug">
             <div className="text-slate-800 truncate">{row.original.specialization || '—'}</div>
-            <div className="text-[11px] text-slate-400 truncate mt-0.5">{row.original.work_unit || '—'}</div>
+            <div className="text-xs text-slate-500 truncate mt-0.5">{row.original.work_unit || '—'}</div>
           </div>
         ),
       },
@@ -320,11 +320,11 @@ export function ScientistsPage({ user: _user, catalogs }: { user: AuthUser; cata
         id: 'contact',
         accessorKey: 'email',
         header: 'Liên hệ',
-        meta: { label: 'Liên hệ' },
+        meta: { label: 'Liên hệ', hideOn: 'lg' },
         cell: ({ row }) => (
           <div className="leading-tight text-xs">
-            <div className="text-slate-700">{row.original.email || '—'}</div>
-            <div className="mono text-[11px] text-slate-400 mt-0.5">{row.original.phone || '—'}</div>
+            <div className="text-slate-800">{row.original.email || '—'}</div>
+            <div className="mono text-xs text-slate-500 mt-0.5">{row.original.phone || '—'}</div>
           </div>
         ),
       },
@@ -332,11 +332,11 @@ export function ScientistsPage({ user: _user, catalogs }: { user: AuthUser; cata
         id: 'payment',
         accessorKey: 'bank_account',
         header: 'Thanh toán',
-        meta: { label: 'CCCD / MST / STK' },
+        meta: { label: 'CCCD / MST / STK', hideOn: 'lg' },
         cell: ({ row }) => (
-          <div className="leading-tight mono text-[11px] text-slate-600">
+          <div className="leading-tight mono text-xs text-slate-600">
             <div>{row.original.bank_account || '—'} {row.original.bank_name ? `· ${row.original.bank_name}` : ''}</div>
-            <div className="text-slate-400 mt-0.5">{row.original.cccd || '—'} · {row.original.tax_code || '—'}</div>
+            <div className="text-slate-500 mt-0.5">{row.original.cccd || '—'} · {row.original.tax_code || '—'}</div>
           </div>
         ),
       },
@@ -347,22 +347,21 @@ export function ScientistsPage({ user: _user, catalogs }: { user: AuthUser; cata
         id: 'quota',
         accessorFn: (r) => r.quotaEvaluation?.equivalentLoad ?? 0,
         header: 'Quota & Giờ',
-        meta: { label: 'Quota & Giờ chuẩn' },
+        meta: { label: 'Quota & Giờ chuẩn', align: 'right' },
         cell: ({ row }) => {
           const q = row.original.quotaEvaluation;
-          const pct = q.effectiveQuota > 0 ? Math.min(100, Math.round((q.equivalentLoad / q.effectiveQuota) * 100)) : 0;
-          const barColor = q.status === 'over_limit' ? 'bg-rose-600' : q.status === 'near_limit' ? 'bg-amber-500' : 'bg-[#034ea1]';
+          const loadCls =
+            q.status === 'over_limit'
+              ? 'font-semibold text-rose-700'
+              : q.status === 'near_limit'
+                ? 'font-semibold text-amber-700'
+                : 'font-semibold text-slate-900';
           return (
-            <div className="min-w-[125px] tabular">
-              <div className="flex items-center justify-between text-xs">
-                <span className={q.status === 'over_limit' ? 'font-semibold text-rose-700' : 'font-semibold text-slate-900'}>
-                  {q.equivalentLoad} / {q.effectiveQuota}
-                </span>
-                <span className="text-[#034ea1] font-medium">{q.standardHours}g</span>
+            <div className="text-right tabular whitespace-nowrap">
+              <div className={`text-xs ${loadCls}`}>
+                {q.equivalentLoad} / {q.effectiveQuota}
               </div>
-              <div className="mt-1.5 h-1 w-full bg-slate-100 rounded-full overflow-hidden">
-                <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
-              </div>
+              <div className="text-xs text-[#034ea1] font-medium mt-0.5">{q.standardHours}g</div>
             </div>
           );
         },
@@ -374,7 +373,7 @@ export function ScientistsPage({ user: _user, catalogs }: { user: AuthUser; cata
         id: 'points_3638',
         accessorFn: (r) => r.researchEvaluation?.totalPoints ?? 0,
         header: `Điểm 3638 (${regConfig.scientistWindowYears}n)`,
-        meta: { label: 'Điểm NCKH 3638', align: 'right' },
+        meta: { label: 'Điểm NCKH 3638', align: 'right', hideOn: 'sm' },
         cell: ({ row }) => {
           const r = row.original.researchEvaluation;
           const meets =
@@ -386,11 +385,11 @@ export function ScientistsPage({ user: _user, catalogs }: { user: AuthUser; cata
                   ? r.meetsCouncil
                   : r.meetsSupervisor;
           return (
-            <div className="text-right tabular">
+            <div className="text-right tabular whitespace-nowrap">
               <span className={meets ? 'text-xs font-semibold text-emerald-700' : 'text-xs font-semibold text-amber-800'}>
                 {r.totalPoints}đ
               </span>
-              <span className="text-[11px] text-slate-400 ml-1.5">{r.wosScopusInWindow} WoS</span>
+              <span className="text-xs text-slate-500 ml-1.5">{r.wosScopusInWindow} WoS</span>
             </div>
           );
         },

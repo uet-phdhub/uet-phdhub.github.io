@@ -2,7 +2,6 @@ import {
   AlertTriangle,
   ArrowUpRight,
   BookOpen,
-  CalendarClock,
   CheckCircle2,
   Copy,
   FileCheck2,
@@ -23,14 +22,7 @@ import {
   formatDateVN,
   PHD_LIFECYCLE_STAGES,
 } from '../shared/format';
-import { Button, PageTop, Panel, StatusDot, Tag, type StatusTone } from '../shared/ui';
-
-function deadlineTone(level?: string): StatusTone {
-  if (level === 'overdue') return 'error';
-  if (level === 'urgent' || level === 'warning') return 'warning';
-  if (level === 'completed' || level === 'safe') return 'success';
-  return 'neutral';
-}
+import { Button, MetricStrip, PageTop, Panel, StatusDot, Tag, type StatusTone } from '../shared/ui';
 
 export function PhdPortalPage({ user: _user }: { user: AuthUser }) {
   const navigate = useNavigate();
@@ -237,51 +229,35 @@ export function PhdPortalPage({ user: _user }: { user: AuthUser }) {
         )}
       </Panel>
 
-      {/* 4 Key Countdown & 3638 KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Panel className="px-4 py-3.5 space-y-1.5">
-          <div className="text-xs text-slate-500 flex items-center gap-1.5">
-            <CalendarClock size={13} className="text-slate-400" />
-            <span>Hạn đào tạo chuẩn</span>
-          </div>
-          <div className="font-display text-lg font-semibold text-slate-900 tabular">
-            {formatDateVN(deadlines?.standard?.date)}
-          </div>
-          <StatusDot tone={deadlineTone(deadlines?.standard?.level)}>{deadlines?.standard?.label || '—'}</StatusDot>
-        </Panel>
-
-        <Panel className="px-4 py-3.5 space-y-1.5">
-          <div className="text-xs text-slate-500 flex items-center gap-1.5">
-            <CalendarClock size={13} className="text-slate-400" />
-            <span>Hạn đào tạo tối đa</span>
-          </div>
-          <div className="font-display text-lg font-semibold text-slate-900 tabular">
-            {formatDateVN(deadlines?.max?.date)}
-          </div>
-          <StatusDot tone={deadlineTone(deadlines?.max?.level)}>{deadlines?.max?.label || '—'}</StatusDot>
-        </Panel>
-
-        <Panel className="px-4 py-3.5 space-y-1.5">
-          <div className="text-xs text-slate-500">CĐR Ngoại ngữ</div>
-          <div className="font-display text-base font-semibold text-slate-900 truncate">
-            {phd.output_foreign_language || 'Chưa đạt'}
-          </div>
-          <StatusDot tone={phd.output_foreign_language ? 'success' : deadlineTone(deadlines?.outputFlReview?.level)}>
-            {phd.output_foreign_language ? 'Đã hoàn thành' : deadlines?.outputFlReview?.label || 'Chưa có hạn'}
-          </StatusDot>
-        </Panel>
-
-        <Panel className="px-4 py-3.5 space-y-1.5">
-          <div className="text-xs text-slate-500">Công bố Quy chế 3638</div>
-          <div className="flex items-baseline gap-2 tabular">
-            <span className="font-display text-lg font-semibold text-[#034ea1]">{pubEval?.totalPoints ?? 0}đ</span>
-            <span className="text-xs text-slate-400">{pubEval?.wosScopusCount ?? 0} WoS/Scopus</span>
-          </div>
-          <StatusDot tone={pubEval?.status === 'met' ? 'success' : pubEval?.status === 'in_progress' ? 'warning' : 'neutral'}>
-            {pubEval?.status === 'met' ? 'Đạt chuẩn 3638' : 'Đang tích lũy'}
-          </StatusDot>
-        </Panel>
-      </div>
+      {/* 4 Key Countdown & 3638 KPI Strip */}
+      <MetricStrip
+        items={[
+          {
+            label: 'Hạn đào tạo chuẩn',
+            value: formatDateVN(deadlines?.standard?.date),
+            sub: deadlines?.standard?.label || '—',
+            valueClassName: 'text-lg',
+          },
+          {
+            label: 'Hạn đào tạo tối đa',
+            value: formatDateVN(deadlines?.max?.date),
+            sub: deadlines?.max?.label || '—',
+            valueClassName: 'text-lg',
+          },
+          {
+            label: 'CĐR Ngoại ngữ',
+            value: phd.output_foreign_language || 'Chưa đạt',
+            sub: phd.output_foreign_language ? 'Đã hoàn thành' : deadlines?.outputFlReview?.label || 'Chưa có hạn',
+            valueClassName: `text-base ${phd.output_foreign_language ? 'text-emerald-700' : 'text-slate-900'}`,
+          },
+          {
+            label: 'Công bố Quy chế 3638',
+            value: `${pubEval?.totalPoints ?? 0}đ`,
+            sub: `${pubEval?.wosScopusCount ?? 0} WoS · ${pubEval?.status === 'met' ? 'Đạt chuẩn' : 'Đang tích lũy'}`,
+            valueClassName: pubEval?.status === 'met' ? 'text-emerald-700' : 'text-[#034ea1]',
+          },
+        ]}
+      />
 
       {/* Supervisors + Dissertation & Quick Actions */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">

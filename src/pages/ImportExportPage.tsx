@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import type { AuthUser, FeeActivityType, PaymentItemRow } from '../../shared/types';
 import { apiFetch, downloadBlob } from '../shared/api';
-import { Button, Field, PageTop, Panel, StatusDot, Tag, UnderlineTabs } from '../shared/ui';
+import { Button, Field, PageTop, Panel, SegmentedControl, StatusDot, Tag, UnderlineTabs } from '../shared/ui';
 
 type PageTab = 'payments' | 'excel';
 
@@ -430,22 +430,22 @@ export function ImportExportPage({ user: _user }: { user: AuthUser }) {
           </Panel>
 
           <Panel className="overflow-hidden">
-            <div className="px-5 pt-3 flex flex-wrap items-center justify-between gap-3">
-              <UnderlineTabs
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <SegmentedControl<'workbook' | 'phd_students' | 'scientists'>
                 value={mode}
                 onChange={(v) => {
                   setMode(v);
                   setPreview(null);
                 }}
                 items={[
-                  { value: 'workbook', label: 'Import Workbook Tổng (5 sheet)' },
+                  { value: 'workbook', label: 'Workbook Tổng (5 sheet)' },
                   { value: 'phd_students', label: 'Import NCS (file lẻ)' },
                   { value: 'scientists', label: 'Import Cán bộ (file lẻ)' },
                 ]}
               />
               <Button
                 size="sm"
-                variant="ghost"
+                variant="secondary"
                 leadingIcon={<Download size={13} />}
                 onClick={() =>
                   runDownload(

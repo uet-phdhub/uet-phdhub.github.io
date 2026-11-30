@@ -55,7 +55,7 @@ export function Tag({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium rounded border whitespace-nowrap tabular',
+        'inline-flex items-center gap-1 px-1.5 py-0.5 text-xs font-medium rounded border whitespace-nowrap tabular',
         pillMap[tone],
         className
       )}
@@ -94,12 +94,12 @@ export function PageTop({
         <div className="flex items-center gap-2.5">
           <h1 className="font-display text-xl font-semibold text-slate-900 tracking-tight truncate">{title}</h1>
           {count !== undefined && (
-            <span className="tabular text-xs font-semibold text-slate-500 bg-slate-200/70 px-2 py-0.5 rounded-full">
+            <span className="tabular text-xs font-semibold text-slate-600 bg-slate-200/80 px-2 py-0.5 rounded-full">
               {count}
             </span>
           )}
         </div>
-        {meta && <div className="text-xs text-slate-500 mt-0.5">{meta}</div>}
+        {meta && <div className="text-xs text-slate-600 mt-0.5">{meta}</div>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
     </div>
@@ -136,8 +136,8 @@ export function UnderlineTabs<T extends string>({
             {item.count !== undefined && (
               <span
                 className={cn(
-                  'tabular text-[11px] px-1.5 rounded-full',
-                  active ? 'bg-[#eff5fc] text-[#034ea1] font-semibold' : 'bg-slate-100 text-slate-500'
+                  'tabular text-xs px-1.5 rounded-full',
+                  active ? 'bg-[#eff5fc] text-[#034ea1] font-semibold' : 'bg-slate-100 text-slate-600'
                 )}
               >
                 {item.count}
@@ -148,6 +148,121 @@ export function UnderlineTabs<T extends string>({
       })}
     </div>
   );
+}
+
+/**
+ * Single unified in-panel switcher replacing scattered custom pill/grey/blue filter buttons across pages.
+ */
+export function SegmentedControl<T extends string>({
+  items,
+  value,
+  onChange,
+  className,
+}: {
+  items: Array<{ value: T; label: string; count?: number; icon?: ReactNode }>;
+  value: T;
+  onChange: (value: T) => void;
+  className?: string;
+}) {
+  return (
+    <div
+      role="tablist"
+      className={cn(
+        'inline-flex flex-wrap items-center gap-0.5 p-0.5 rounded-md bg-slate-100 border border-slate-200/80',
+        className
+      )}
+    >
+      {items.map((item) => {
+        const active = item.value === value;
+        return (
+          <button
+            key={item.value}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(item.value)}
+            className={cn(
+              'h-7 px-2.5 rounded-[5px] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap',
+              active
+                ? 'bg-white text-slate-900 shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            )}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+            {item.count !== undefined && (
+              <span
+                className={cn(
+                  'tabular text-[11px] font-semibold',
+                  active ? 'text-[#034ea1]' : 'text-slate-500'
+                )}
+              >
+                {item.count}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function MetricStrip({
+  items,
+  className,
+}: {
+  items: Array<{
+    label: string;
+    value: ReactNode;
+    sub?: ReactNode;
+    valueClassName?: string;
+    onClick?: () => void;
+  }>;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        'bg-white border border-slate-200 rounded-lg grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-200 overflow-hidden',
+        className
+      )}
+    >
+      {items.map((item) => {
+        const inner = (
+          <>
+            <div className="text-xs font-medium text-slate-600">{item.label}</div>
+            <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular">
+              <span className={cn('font-display text-2xl font-semibold text-slate-900', item.valueClassName)}>
+                {item.value}
+              </span>
+              {item.sub && <span className="text-xs text-slate-500">{item.sub}</span>}
+            </div>
+          </>
+        );
+        if (item.onClick) {
+          return (
+            <button
+              key={item.label}
+              type="button"
+              onClick={item.onClick}
+              className="px-5 py-4 text-left hover:bg-slate-50/80 transition-colors cursor-pointer focus-visible:outline-none focus-visible:bg-[#eff5fc]/50"
+            >
+              {inner}
+            </button>
+          );
+        }
+        return (
+          <div key={item.label} className="px-5 py-4">
+            {inner}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Skeleton({ className }: { className?: string }) {
+  return <div className={cn('uet-skeleton', className)} />;
 }
 
 export function Field({
@@ -170,7 +285,7 @@ export function Field({
         {required && <span className="text-rose-600 ml-0.5">*</span>}
       </label>
       {children}
-      {hint && <span className="text-[11px] text-slate-400">{hint}</span>}
+      {hint && <span className="text-xs text-slate-500">{hint}</span>}
     </div>
   );
 }

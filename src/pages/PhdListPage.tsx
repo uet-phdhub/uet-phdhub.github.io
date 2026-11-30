@@ -224,9 +224,9 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
         header: 'Mã NCS',
         meta: { label: 'Mã NCS' },
         cell: ({ row }) => (
-          <div className="leading-tight">
+          <div className="leading-tight whitespace-nowrap">
             <div className="mono text-xs font-semibold text-[#034ea1]">{row.original.phd_code}</div>
-            <div className="text-[11px] text-slate-400 mt-0.5">{row.original.cohort || '—'}</div>
+            <div className="text-xs text-slate-500 mt-0.5">{row.original.cohort || '—'}</div>
           </div>
         ),
       },
@@ -236,9 +236,9 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
         header: 'Nghiên cứu sinh',
         meta: { label: 'Họ và tên' },
         cell: ({ row }) => (
-          <div className="min-w-[155px] leading-tight">
+          <div className="min-w-[110px] sm:min-w-[145px] leading-tight">
             <div className="font-semibold text-slate-900">{row.original.full_name}</div>
-            <div className="text-[11px] text-slate-400 mt-0.5 truncate max-w-[190px]">
+            <div className="text-xs text-slate-500 mt-0.5 truncate max-w-[130px] sm:max-w-[200px]">
               {row.original.faculty_short_name || row.original.faculty_name || '—'}
             </div>
           </div>
@@ -248,18 +248,18 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
         id: 'dissertation_title',
         accessorKey: 'dissertation_title',
         header: 'Đề tài & CBHD',
-        meta: { label: 'Đề tài & CBHD' },
+        meta: { label: 'Đề tài & CBHD', hideOn: 'md' },
         cell: ({ row }) => {
           const p = row.original;
           const sups = (p.supervisions || [])
             .map((s: any) => `${s.title_display} ${s.full_name}`.trim())
             .join(', ');
           return (
-            <div className="max-w-[300px] leading-snug">
+            <div className="max-w-[280px] xl:max-w-[440px] leading-snug">
               <div className="text-slate-800 line-clamp-1" title={p.adjusted_dissertation_title || p.dissertation_title}>
-                {p.adjusted_dissertation_title || p.dissertation_title || <span className="text-slate-400">Chưa giao đề tài</span>}
+                {p.adjusted_dissertation_title || p.dissertation_title || <span className="text-slate-500">Chưa giao đề tài</span>}
               </div>
-              <div className="text-[11px] text-slate-400 mt-0.5 truncate" title={sups}>
+              <div className="text-xs text-slate-500 mt-0.5 truncate" title={sups}>
                 {sups || 'Chưa phân công CBHD'}
               </div>
             </div>
@@ -281,20 +281,22 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
         id: 'standard_deadline',
         accessorFn: (r) => r.deadlines?.standard?.daysLeft ?? 99999,
         header: 'Hạn chuẩn',
-        meta: { label: 'Hạn chuẩn' },
+        meta: { label: 'Hạn chuẩn', hideOn: 'sm' },
         cell: ({ row }) => {
           const dl = row.original.deadlines?.standard;
-          const urgent = dl?.level === 'overdue' || dl?.level === 'urgent';
+          const level = dl?.level;
+          const statusCls =
+            level === 'overdue'
+              ? 'font-semibold text-rose-700'
+              : level === 'urgent'
+                ? 'font-semibold text-amber-700'
+                : level === 'warning'
+                  ? 'font-medium text-[#034ea1]'
+                  : 'text-slate-500';
           return (
-            <div className="leading-tight tabular">
-              <div className="mono text-xs text-slate-700">{formatDateVN(row.original.standard_deadline)}</div>
-              <div className="mt-0.5">
-                {urgent ? (
-                  <Tag tone={deadlineTone(dl?.level)}>{dl?.label}</Tag>
-                ) : (
-                  <span className="text-[11px] text-slate-400">{dl?.label || '—'}</span>
-                )}
-              </div>
+            <div className="leading-tight tabular whitespace-nowrap">
+              <div className="mono text-xs text-slate-800">{formatDateVN(row.original.standard_deadline)}</div>
+              <div className={`text-xs mt-0.5 ${statusCls}`}>{dl?.label || '—'}</div>
             </div>
           );
         },
@@ -303,30 +305,30 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
         id: 'max_deadline',
         accessorKey: 'max_deadline',
         header: 'Hạn tối đa',
-        meta: { label: 'Hạn tối đa' },
+        meta: { label: 'Hạn tối đa', hideOn: 'lg' },
         cell: ({ row }) => <span className="mono text-xs text-slate-600">{formatDateVN(row.original.max_deadline)}</span>,
       },
       {
         id: 'accumulated_credits',
         accessorKey: 'accumulated_credits',
         header: 'Tín chỉ',
-        meta: { label: 'Tín chỉ', align: 'right' },
+        meta: { label: 'Tín chỉ', align: 'right', hideOn: 'lg' },
         cell: ({ row }) => <span className="tabular font-medium text-slate-700">{row.original.accumulated_credits ?? 0}</span>,
       },
       {
         id: 'pub_points',
         accessorFn: (r) => r.publicationEvaluation?.totalPoints ?? 0,
         header: 'Công bố 3638',
-        meta: { label: 'Công bố 3638', align: 'right' },
+        meta: { label: 'Công bố 3638', align: 'right', hideOn: 'lg' },
         cell: ({ row }) => {
           const ev = row.original.publicationEvaluation;
           const met = ev?.status === 'met';
           return (
-            <div className="text-right tabular">
-              <span className={met ? 'text-xs font-semibold text-emerald-700' : 'text-xs font-medium text-slate-700'}>
+            <div className="text-right tabular whitespace-nowrap">
+              <span className={met ? 'text-xs font-semibold text-emerald-700' : 'text-xs font-medium text-slate-800'}>
                 {ev?.totalPoints ?? 0}đ
               </span>
-              <span className="text-[11px] text-slate-400 ml-1.5">{ev?.wosScopusCount ?? 0} WoS</span>
+              <span className="text-xs text-slate-500 ml-1.5">{ev?.wosScopusCount ?? 0} WoS</span>
             </div>
           );
         },
@@ -336,7 +338,7 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
         enableSorting: false,
         enableHiding: false,
         header: '',
-        meta: { align: 'right' },
+        meta: { align: 'right', hideOn: 'sm' },
         cell: ({ row }) => (
           <Button
             size="sm"
