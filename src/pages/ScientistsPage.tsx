@@ -54,10 +54,13 @@ const EMPTY_SCI_FORM = {
   is_internal: true,
   email: '',
   phone: '',
+  google_scholar_url: '',
   bank_account: '',
   bank_name: '',
   cccd: '',
+  cccd_issue_date: '',
   tax_code: '',
+  tax_code_issue_date: '',
   is_supervisor: true,
   is_seminar_member: false,
   is_independent_reviewer: false,
@@ -204,10 +207,13 @@ export function ScientistsPage({ user: _user, catalogs }: { user: AuthUser; cata
       is_internal: Boolean(s.is_internal),
       email: s.email || '',
       phone: s.phone || '',
+      google_scholar_url: s.google_scholar_url || '',
       bank_account: s.bank_account || '',
       bank_name: s.bank_name || '',
       cccd: s.cccd || '',
+      cccd_issue_date: s.cccd_issue_date || '',
       tax_code: s.tax_code || '',
+      tax_code_issue_date: s.tax_code_issue_date || '',
       is_supervisor: Boolean(s.is_supervisor),
       is_seminar_member: Boolean(s.is_seminar_member),
       is_independent_reviewer: Boolean(s.is_independent_reviewer),
@@ -574,10 +580,13 @@ export function ScientistsPage({ user: _user, catalogs }: { user: AuthUser; cata
               {[
                 { key: 'email', label: 'Email', value: selectedSci.email, sensitive: false },
                 { key: 'phone', label: 'Điện thoại', value: selectedSci.phone, sensitive: false },
+                ...(selectedSci.google_scholar_url
+                  ? [{ key: 'scholar', label: 'Google Scholar', value: selectedSci.google_scholar_url, sensitive: false, isLink: true }]
+                  : []),
                 { key: 'bank', label: 'Số tài khoản', value: selectedSci.bank_account, extra: selectedSci.bank_name, sensitive: true },
-                { key: 'cccd', label: 'Số CCCD', value: selectedSci.cccd, sensitive: true },
-                { key: 'tax', label: 'Mã số thuế', value: selectedSci.tax_code, sensitive: true },
-              ].map((row) => {
+                { key: 'cccd', label: 'Số CCCD', value: selectedSci.cccd, extra: selectedSci.cccd_issue_date ? `Cấp ${selectedSci.cccd_issue_date}` : '', sensitive: true },
+                { key: 'tax', label: 'Mã số thuế', value: selectedSci.tax_code, extra: selectedSci.tax_code_issue_date ? `Cấp ${selectedSci.tax_code_issue_date}` : '', sensitive: true },
+              ].map((row: any) => {
                 const revealKey = `${selectedSci.id}:${row.key}`;
                 const shown = !row.sensitive || Boolean(revealedKeys[revealKey]);
                 const displayVal = row.value ? (shown ? row.value : maskSecretValue(row.value)) : '—';
@@ -585,9 +594,15 @@ export function ScientistsPage({ user: _user, catalogs }: { user: AuthUser; cata
                   <div key={row.label} className="px-3.5 py-2 flex items-center justify-between gap-2">
                     <span className="text-slate-500">{row.label}</span>
                     <div className="flex items-center gap-1 min-w-0">
-                      <span className="mono font-medium text-slate-900 truncate">
-                        {displayVal} {row.extra ? `(${row.extra})` : ''}
-                      </span>
+                      {row.isLink && row.value ? (
+                        <a href={row.value} target="_blank" rel="noreferrer" className="text-[#034ea1] hover:underline font-medium truncate max-w-[240px]">
+                          Mở hồ sơ Scholar
+                        </a>
+                      ) : (
+                        <span className="mono font-medium text-slate-900 truncate">
+                          {displayVal} {row.extra ? `(${row.extra})` : ''}
+                        </span>
+                      )}
                       {row.value && row.sensitive && (
                         <button
                           type="button"
@@ -786,11 +801,20 @@ export function ScientistsPage({ user: _user, catalogs }: { user: AuthUser; cata
             <Field label="Điện thoại">
               <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             </Field>
+            <Field label="Link Google Scholar">
+              <input value={form.google_scholar_url || ''} onChange={(e) => setForm({ ...form, google_scholar_url: e.target.value })} placeholder="https://scholar.google.com/..." />
+            </Field>
             <Field label="Số CCCD">
               <input value={form.cccd} onChange={(e) => setForm({ ...form, cccd: e.target.value })} />
             </Field>
+            <Field label="Ngày cấp CCCD">
+              <input type="date" value={form.cccd_issue_date || ''} onChange={(e) => setForm({ ...form, cccd_issue_date: e.target.value })} />
+            </Field>
             <Field label="Mã số thuế TNCN">
               <input value={form.tax_code} onChange={(e) => setForm({ ...form, tax_code: e.target.value })} />
+            </Field>
+            <Field label="Ngày cấp MST">
+              <input type="date" value={form.tax_code_issue_date || ''} onChange={(e) => setForm({ ...form, tax_code_issue_date: e.target.value })} />
             </Field>
             <Field label="Số tài khoản">
               <input value={form.bank_account} onChange={(e) => setForm({ ...form, bank_account: e.target.value })} />

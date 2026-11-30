@@ -2,7 +2,7 @@
 ## Hệ thống Quản lý Nghiên cứu sinh — UET PhDHub
 **Đơn vị sử dụng:** Phòng Công tác sinh viên — Trường Đại học Công nghệ, Đại học Quốc gia Hà Nội (UET-VNU)  
 **Cơ sở pháp lý nghiệp vụ:** Quy chế đào tạo tiến sĩ của ĐHQGHN (Quyết định 3638/QĐ-ĐHQGHN và các phiên bản điều chỉnh về sau)  
-**Phiên bản tài liệu:** 2.0 (Chốt phạm vi mở rộng Quản trị hệ thống, Phê duyệt điện tử & Tổng hợp thù lao)  
+**Phiên bản tài liệu:** 2.1 (Bổ sung đối soát dữ liệu thực tế `"DL gốc đang dùng"` — 76 cột & 8 sheet, tách 2 bộ hệ số Quota/Giờ chuẩn, Import đa sheet & Báo cáo Quy mô / Thống kê HD LATS)  
 
 ---
 
@@ -10,8 +10,8 @@
 
 ### 1.1. Mục tiêu
 Xây dựng hệ thống quản lý tập trung toàn bộ vòng đời Nghiên cứu sinh (NCS) và đội ngũ Nhà khoa học (Cán bộ hướng dẫn, Hội đồng Seminar, Phản biện độc lập, Hội đồng Đánh giá LATS) trên phạm vi toàn Trường Đại học Công nghệ — ĐHQGHN, thay thế quy trình theo dõi rời rạc bằng Excel/email thủ công, đảm bảo:
-- **Theo dõi xuyên suốt 58+ trường thông tin vòng đời NCS** từ tuyển sinh đến cấp bằng Tiến sĩ.
-- **Tự động hóa tính toán học thuật**: điểm công bố Quy chế 3638, định mức hướng dẫn (Quota), giờ chuẩn hướng dẫn (`1 / 0.5 / 0.3 / 0.5`), đếm ngược thời hạn và cảnh báo sớm.
+- **Theo dõi xuyên suốt 70+ trường thông tin vòng đời NCS** từ tuyển sinh (CCCD/Hộ chiếu, Nơi sinh, Mã ngành) đến bảo vệ, lưu chiểu thư viện, trình ký cấp bằng và Phụ lục văn bằng.
+- **Tự động hóa tính toán học thuật**: điểm công bố Quy chế 3638, **tách riêng 2 bộ hệ số cấu hình được** giữa *Định mức số lượng NCS (Quota)* (`1 / 2/3 / 1/3 / 0.5`, tính cả nhóm Đã bảo vệ đến khi có QĐ cấp bằng) và *Giờ chuẩn hướng dẫn* (`1 / 0.5 / 0.3 / 0.5`), đếm ngược thời hạn và cảnh báo sớm.
 - **Số hóa quy trình phê duyệt điện tử** (báo cáo tiến độ, gia hạn/bảo lưu, điều chỉnh đề tài/CBHD, đặc cách tăng định mức hướng dẫn).
 - **Tổng hợp thù lao & giờ hướng dẫn** phục vụ thanh toán nhanh chóng, chính xác (gắn CCCD, MST TNCN, Số tài khoản, khấu trừ thuế TNCN 10% cho chuyên gia ngoài Trường).
 - **Bảo mật tuyệt đối dữ liệu nhạy cảm** (Phản biện độc lập ẩn danh & thông tin tài chính cá nhân) và đầy đủ công cụ quản trị vận hành hệ thống lâu dài.
@@ -57,20 +57,20 @@ Xây dựng hệ thống quản lý tập trung toàn bộ vòng đời Nghiên 
 
 ## 3. Yêu cầu Chức năng Chi tiết (Functional Requirements)
 
-### FR-01. Quản lý Vòng đời Hồ sơ Nghiên cứu sinh (58+ trường)
-1. Lưu trữ đầy đủ 7 phân khu theo yêu cầu gốc của Phòng CTSV:
-   - *(1) Hồ sơ & Tuyển sinh*: Mã NCS, Họ tên, Ngày sinh, Email, SĐT, Khoa/Viện, Ngành đào tạo, Khóa/Đợt tuyển sinh, Đơn vị công tác, Đối tượng (từ ĐH / từ ThS / học bổng), CĐV Ngoại ngữ, Ngành tốt nghiệp dự thi, Học bổ sung, Xác minh văn bằng/CC, Ngày nhập học, QĐ công nhận NCS.
-   - *(2) Thời hạn & Học phần*: Thời điểm bắt đầu tính TGĐT, Hạn chuẩn, Hạn tối đa (tự tính mặc định theo Khóa & Đối tượng khi tạo mới, cho phép ghi đè), Đếm ngược tự động, CĐR Ngoại ngữ & Hạn xét lại CĐR NN, Tổng tín chỉ & Danh sách học phần tích lũy, Chuyên đề tiến sĩ & TLTQ, Lịch sử thay đổi quá trình đào tạo.
+### FR-01. Quản lý Vòng đời Hồ sơ Nghiên cứu sinh (70+ trường — Đồng bộ `"DL gốc đang dùng"`)
+1. Lưu trữ đầy đủ 7 phân khu khớp thực tế Phòng CTSV:
+   - *(1) Hồ sơ & Tuyển sinh*: Mã NCS, **Số CCCD/Hộ chiếu** *(PII nhạy cảm — che ký tự & ghi log truy cập)*, Họ tên, Giới tính, Ngày sinh, **Nơi sinh**, Email *(chấp nhận cả `@vnu.edu.vn` và email cá nhân/cơ quan)*, SĐT, Khoa/Viện *(suy ra tự động từ Ngành nếu để trống)*, Ngành & **Mã ngành đào tạo** *(gồm `9440126.01QTD` Vật liệu và linh kiện nano, `9520309` Kỹ thuật vật liệu...)*, Khóa/Đợt tuyển sinh (`QH-2014` → `QH-2026 (K33)`), Đơn vị công tác, Đối tượng (Từ Thạc sĩ / Từ cử nhân / Học bổng), CĐV Ngoại ngữ, Ngành tốt nghiệp dự thi, Học bổ sung, Xác minh văn bằng/CC, Ngày nhập học, QĐ công nhận NCS.
+   - *(2) Thời hạn & Học phần*: Thời điểm bắt đầu tính TGĐT, Hạn chuẩn, Hạn tối đa (tự tính mặc định theo Khóa & Đối tượng khi tạo mới, ưu tiên giữ giá trị thực khi import), Đếm ngược tự động, CĐR Ngoại ngữ & Hạn xét lại CĐR NN, **Tổng số TCTL toàn CTĐT** *(khung 96–100 TC cho ThS, ~140 TC cho CN)*, **Tóm tắt các HP đã tích lũy** & Danh sách học phần chi tiết, **Tóm tắt Chuyên đề tiến sĩ/TLTQ** & Danh sách chi tiết, Lịch sử thay đổi quá trình đào tạo, Trạng thái chuẩn hóa (`studying`, `extended`, `deferred`, `ready_defense`, `defended`, `graduated`, `withdrawn`, **`transferred`** — *Chuyển CSĐT*) **kèm trường mô tả chi tiết `study_status_detail`** (tiến độ HP, chương trình liên kết UTS, đã có bằng chưa nhận...).
    - *(3) Đề tài & CBHD*: Tên đề tài LATS, QĐ giao đề tài & CBHD, Công tác trợ giảng/sinh hoạt chuyên môn, Phân công CBHD theo 4 vai trò (Độc lập, Chính, Phụ, Đồng HD).
-   - *(4) Tiến độ & Công bố 3638*: Tiến độ theo kỳ, Báo cáo tiến độ định kỳ, Danh mục bài báo/đề tài NCKH tự chấm điểm 3638 & trạng thái xác minh.
-   - *(5) Seminar & Hội đồng LATS*: Số QĐ & Ngày Seminar tổng thể/cấp cơ sở, Kết quả đánh giá, Thành viên HĐ Seminar, QĐ điều chỉnh tên đề tài & Tên đề tài mới, Số QĐ & Ngày thành lập HĐ Đánh giá LATS, Thành viên HĐ LATS, Ngày bảo vệ, Ngày nộp lại theo quyết nghị HĐ, Minh chứng hoàn thiện hồ sơ, Ngày nộp hồ sơ cuối, Thẩm định & Kết quả thẩm định.
-   - *(6) Phản biện độc lập (Mật)*: PBĐL 1/2/3 (chọn từ kho Cán bộ hoặc nhập tay) + Ngày gửi, Hạn nộp nhận xét PBĐL (có đếm ngược mật), Thông tin PBĐL từ chối, Kết quả & Ghi chú nội bộ PBĐL.
-   - *(7) Cấp bằng & Kho minh chứng*: Số hiệu bằng, Số vào sổ, Số QĐ công nhận học vị & cấp bằng, Ngày ký, Năm tốt nghiệp, Ngày NCS nhận bằng, Đánh dấu `KẾT THÚC` (tự giải phóng Quota CBHD), Kho tệp PDF/Word/Ảnh (R2) và link Google Drive (hỗ trợ gắn cờ `Mật`).
+   - *(4) Tiến độ & Công bố 3638*: Tiến độ theo kỳ, Báo cáo tiến độ định kỳ, **Ghi chú công bố thô (`publications_raw_note`)** nhập từ Excel & Danh mục bài báo/đề tài NCKH chuẩn hóa tự chấm điểm 3638 & trạng thái xác minh.
+   - *(5) Seminar & Hội đồng LATS*: Số QĐ & Ngày Seminar tổng thể/cấp cơ sở, Kết quả đánh giá, Thành viên HĐ Seminar, QĐ điều chỉnh tên đề tài & Tên đề tài mới, Số QĐ & Ngày thành lập HĐ Đánh giá LATS, Thành viên HĐ LATS, Ngày bảo vệ, Ngày nộp lại theo quyết nghị HĐ, Minh chứng hoàn thiện hồ sơ, **Ngày nộp lưu chiểu thư viện**, Ngày nộp hồ sơ cuối, Thẩm định & Kết quả thẩm định.
+   - *(6) Phản biện độc lập (Mật)*: **Cờ Đặc cách bỏ qua quy trình PBĐL (`ir_exempt`) + Số CV/QĐ đặc cách (`ir_exempt_decision_no`)**, PBĐL 1/2/3 (chọn từ kho Cán bộ hoặc nhập tay) + Ngày gửi, Hạn nộp nhận xét PBĐL (có đếm ngược mật — tự tắt với hồ sơ đặc cách), Thông tin PBĐL từ chối, Kết quả & Ghi chú nội bộ PBĐL.
+   - *(7) Cấp bằng, Phụ lục văn bằng & Kho minh chứng*: Số hiệu bằng, Số vào sổ, Số QĐ công nhận học vị & cấp bằng, Ngày ký, Năm tốt nghiệp, Ngày NCS nhận bằng, **Tiến trình trình ký cấp bằng (`diploma_process_notes`)**, **Quy trình ký Phụ lục văn bằng (`diploma_appendix_status`)**, Đánh dấu `KẾT THÚC` (tự giải phóng Quota CBHD), Kho tệp PDF/Word/Ảnh (R2) và link Google Drive (hỗ trợ gắn cờ `Mật`).
 2. Hỗ trợ lọc đa tiêu chí gọn (Popover Filter: Khoa/Viện, Ngành, Khóa, Tình trạng, Công bố 3638, Mốc hạn, Ẩn/Hiện đã kết thúc), sắp xếp cột, ẩn/hiện cột, xem nhanh Slide-over Drawer và khóa lạc quan `revision` chống ghi đè đồng thời.
 
 ### FR-02. Quản lý Kho Cán bộ & 4 Danh sách Chuyên biệt
 1. Một hồ sơ nhà khoa học duy nhất (`scientists`) gắn cờ tham gia 1 hoặc nhiều trong 4 danh sách: **CBHD**, **HĐ Seminar tổng thể**, **Phản biện độc lập (Mật)**, **HĐ Đánh giá LATS**.
-2. Lưu đầy đủ: Họ tên, Học hàm (`GS`, `PGS`), Học vị (`TSKH`, `TS`, `ThS`), Năm công nhận, Chuyên ngành, Đơn vị công tác (trong UET / ngoài Trường), Email, SĐT, Số tài khoản, Ngân hàng, Số CCCD, Mã số thuế TNCN.
+2. Lưu đầy đủ: Họ tên, Học hàm (`GS`, `PGS`), Học vị (`TSKH`, `TS`, `ThS`), Năm công nhận, Chuyên ngành, Đơn vị công tác (trong UET / ngoài Trường), Email, SĐT, **Link Google Scholar (`google_scholar_url`)**, Số tài khoản, Ngân hàng, Số CCCD + **Ngày cấp CCCD**, Mã số thuế TNCN + **Ngày cấp MST**.
 3. Quản lý danh mục công bố khoa học của từng Cán bộ để tự tính điểm năng lực nghiên cứu trong cửa sổ 5 năm (theo Quy chế 3638) và đánh giá tự động điều kiện tham gia từng danh sách (CBHD / Seminar / PBĐL / HĐ LATS).
 4. **Hỗ trợ nhập nhanh công bố từ DOI** *(v2)*: nhập mã DOI → tự tra cứu metadata (Tên bài, Tạp chí, Năm, Tác giả) từ Crossref/OpenAlex để giảm lỗi nhập liệu cho CBHD và CTSV.
 
@@ -82,10 +82,11 @@ Xây dựng hệ thống quản lý tập trung toàn bộ vòng đời Nghiên 
 2. **Đánh giá công bố 3638**:
    - NCS: tự tính tổng điểm, điểm tác giả chính, số bài WoS/Scopus (mặc định đạt khi ≥ 2.0 điểm & ≥ 1 bài WoS/Scopus; chỉ tính bài đã xác minh hoặc hiển thị tách biệt *Tổng khai báo* / *Đã xác minh*).
    - Cán bộ: tự tính điểm trong cửa sổ 5 năm gần nhất, so sánh ngưỡng chuẩn CBHD / Seminar / PBĐL / HĐ LATS, và **tự nhận diện năng lực nghiên cứu xuất sắc** (tác giả chính ≥ 3 bài WoS/Scopus/năm liên tục 3 năm).
-3. **Tính Quota & Giờ chuẩn hướng dẫn**:
-   - Trần chuẩn: GS = `7`, PGS/TSKH = `5`, TS = `3` NCS (chỉ tính trên NCS đang học, chưa `KẾT THÚC`).
-   - Hệ số quy đổi: Độc lập = `1.0`, Chính = `0.5`, Phụ = `0.3`, Đồng HD = `0.5`.
-   - Giờ chuẩn = `Tổng hệ số quy đổi × Định mức giờ chuẩn/1.0 đơn vị` (mặc định `50 giờ`, cấu hình được).
+3. **Tính Quota & Giờ chuẩn hướng dẫn (Tách 2 bộ hệ số cấu hình được — v2.1)**:
+   - Trần chuẩn: GS = `7`, PGS/TSKH = `5`, TS = `3` NCS.
+   - **Phạm vi NCS tính vào Quota**: tính các hồ sơ chưa `KẾT THÚC` ở trạng thái **`Đang học`, `Gia hạn`, `Chờ bảo vệ`, và `Đã bảo vệ LATS` (vẫn tính cho đến khi có QĐ công nhận học vị & cấp bằng TS)**.
+   - **Hệ số quy đổi Định mức số lượng NCS (Quota & Báo cáo `"TK số lượng HD LATS"`)**: mặc định Độc lập = `1.0`, Chính = `2/3` (`0.6667`), Phụ = `1/3` (`0.3333`), Đồng HD = `0.5` (cấu hình được trong Cài đặt Quy chế).
+   - **Hệ số quy đổi Giờ chuẩn hướng dẫn**: mặc định Độc lập = `1.0`, Chính = `0.5`, Phụ = `0.3`, Đồng HD = `0.5`; Giờ chuẩn = `Tổng hệ số giờ chuẩn × Định mức giờ chuẩn/1.0 đơn vị` (mặc định `50 giờ`, cấu hình được).
    - Nhận diện tự động CBHD đủ điều kiện trình GĐ ĐHQGHN tăng trần định mức (xuất sắc 3 năm liên tiếp hoặc chủ trì đề tài lớn cấp học bổng NCS).
 
 ### FR-04. Luồng Phê duyệt Điện tử (Electronic Approval Workflows — v2)
@@ -132,7 +133,15 @@ Khi Quản trị viên lập **HĐ Seminar**, chọn **PBĐL 1–3**, hoặc l�
 
 ### FR-08. Kho Minh chứng, Import/Export Excel & Sinh Biểu mẫu Hành chính
 1. **Kho minh chứng**: Tải tệp trực tiếp (PDF, Word, Excel, Ảnh, ZIP ≤ 15MB) lên Cloudflare R2 (`uet-phdhub-documents`) hoặc gắn link Google Drive; stream tệp qua Backend có kiểm tra phiên JWT và quyền mật.
-2. **Import/Export Excel**: Import 2 bước (*Xem trước đối soát từng dòng → Xác nhận nhập*), xuất danh sách NCS (chuẩn / kèm PBĐL mật), xuất Quota & Giờ chuẩn, xuất Bảng kê thanh toán.
+2. **Import/Export Excel & Báo cáo Phòng CTSV (v2.1)**:
+   - **Import Đa sheet từ chính Workbook tổng Phòng CTSV** (`DL gốc đang dùng` + `CBHD` + `DS PBDL` + `danh sách hội đồng` + `DS tiểu ban seminar`) và import file mẫu đơn lẻ theo quy trình 2 bước (*Xem trước đối soát từng dòng kèm cảnh báo tự làm sạch → Xác nhận nhập*).
+   - Tự động xử lý dữ liệu thực tế: lọc bỏ dòng ví dụ (`VD:`, hướng dẫn) & dòng rác cuối bảng; chuẩn hóa Unicode NFC; khôi phục số `0` đầu SĐT VN; phát hiện lỗi gõ năm ngày tháng; nhận diện ô gộp **Đặc cách PBĐL**; phân loại chuẩn 39+ biến thể `Trình trạng học` kết hợp giữ nguyên `study_status_detail`; tự trích xuất & đối soát `scientists` + `phd_supervisions` + `phd_committee_members`.
+   - **Bộ 5 Export Excel chuẩn nghiệp vụ**:
+     1. *Sổ tổng theo dõi NCS* (tương thích cấu trúc `"DL gốc đang dùng"`, tùy chọn ẩn/hiện khối PBĐL mật).
+     2. *Báo cáo Quy mô đào tạo (`"TK quy mo"`)*: ma trận Khoa/Ngành × Khóa × `[Nhập học | Thôi học | Tốt nghiệp | Đang học]`.
+     3. *Thống kê Số lượng HD LATS (`"TK số lượng HD LATS"`)*: nhóm theo Khoa/Đơn vị → CBHD, liệt kê `NCS, Khóa` theo vai trò + Tổng quy đổi Quota (`1 / 2/3 / 1/3 / 0.5`) & Giờ chuẩn (`1 / 0.5 / 0.3 / 0.5`).
+     4. *Bảng kê Cán bộ / Hội đồng / PBĐL* (gồm Google Scholar URL, Ngày cấp CCCD/MST).
+     5. *Bảng kê Thanh toán Thù lao & Thuế TNCN 10%* (2 sheet kế toán, hỗ trợ ẩn danh NCS cho dòng PBĐL).
 3. **Sinh biểu mẫu hành chính tự động (`.docx` / `.pdf` — v2)**: Từ hồ sơ NCS/Cán bộ xuất sẵn các mẫu chuẩn UET: *Phiếu kiểm tra điều kiện bảo vệ 3638*, *Dự thảo Tờ trình lập Hội đồng*, *Giấy mời Phản biện độc lập*, *Lý lịch khoa học 5 năm*.
 
 ### FR-09. Thông báo, Mẫu Email động & Nhắc hạn Tự động

@@ -37,7 +37,10 @@ CREATE TABLE IF NOT EXISTS scientists (
   bank_account TEXT DEFAULT '',
   bank_name TEXT DEFAULT '',
   cccd TEXT DEFAULT '',
+  cccd_issue_date TEXT DEFAULT '',
   tax_code TEXT DEFAULT '',
+  tax_code_issue_date TEXT DEFAULT '',
+  google_scholar_url TEXT DEFAULT '',
   is_supervisor INTEGER NOT NULL DEFAULT 0,
   is_seminar_member INTEGER NOT NULL DEFAULT 0,
   is_independent_reviewer INTEGER NOT NULL DEFAULT 0,
@@ -57,8 +60,10 @@ CREATE TABLE IF NOT EXISTS scientists (
 CREATE TABLE IF NOT EXISTS phd_students (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   phd_code TEXT NOT NULL UNIQUE,
+  cccd_passport TEXT DEFAULT '',
   full_name TEXT NOT NULL,
   dob TEXT DEFAULT '',
+  birth_place TEXT DEFAULT '',
   gender TEXT DEFAULT '',
   email TEXT UNIQUE,
   phone TEXT DEFAULT '',
@@ -86,8 +91,10 @@ CREATE TABLE IF NOT EXISTS phd_students (
   output_fl_review_deadline TEXT DEFAULT '',
 
   accumulated_credits REAL DEFAULT 0,
+  accumulated_courses_summary TEXT DEFAULT '',
   completed_courses_json TEXT DEFAULT '[]',
   study_status TEXT NOT NULL DEFAULT 'studying',
+  study_status_detail TEXT DEFAULT '',
 
   dissertation_title TEXT DEFAULT '',
   topic_supervisor_decision_no TEXT DEFAULT '',
@@ -95,8 +102,10 @@ CREATE TABLE IF NOT EXISTS phd_students (
 
   progress_report_summary TEXT DEFAULT '',
   training_changes_json TEXT DEFAULT '[]',
+  doctoral_seminars_summary TEXT DEFAULT '',
   doctoral_seminars_json TEXT DEFAULT '[]',
   teaching_and_academic_activities TEXT DEFAULT '',
+  publications_raw_note TEXT DEFAULT '',
   thesis_progress_by_term TEXT DEFAULT '',
 
   seminar_decision_no TEXT DEFAULT '',
@@ -105,6 +114,8 @@ CREATE TABLE IF NOT EXISTS phd_students (
   title_change_decision_no TEXT DEFAULT '',
   adjusted_dissertation_title TEXT DEFAULT '',
 
+  ir_exempt INTEGER NOT NULL DEFAULT 0,
+  ir_exempt_decision_no TEXT DEFAULT '',
   ir1_scientist_id INTEGER,
   ir1_info TEXT DEFAULT '',
   ir1_sent_date TEXT DEFAULT '',
@@ -124,6 +135,7 @@ CREATE TABLE IF NOT EXISTS phd_students (
   defense_date TEXT DEFAULT '',
   post_defense_resubmit_date TEXT DEFAULT '',
   dossier_completion_evidences TEXT DEFAULT '',
+  library_deposit_date TEXT DEFAULT '',
   final_dossier_submit_date TEXT DEFAULT '',
   appraisal_status TEXT DEFAULT '',
   appraisal_result TEXT DEFAULT '',
@@ -134,6 +146,8 @@ CREATE TABLE IF NOT EXISTS phd_students (
   diploma_signed_date TEXT DEFAULT '',
   graduation_year INTEGER,
   diploma_received_date TEXT DEFAULT '',
+  diploma_process_notes TEXT DEFAULT '',
+  diploma_appendix_status TEXT DEFAULT '',
   other_notes TEXT DEFAULT '',
   is_completed INTEGER NOT NULL DEFAULT 0,
 
@@ -521,7 +535,8 @@ export const DEFAULT_UET_MAJORS = [
   { code: '9520203', name: 'Kỹ thuật điện tử', faculty_code: 'FET' },
   { code: '9520208', name: 'Kỹ thuật viễn thông', faculty_code: 'FET' },
   { code: '9520101', name: 'Cơ kỹ thuật', faculty_code: 'FEMA' },
-  { code: '9510401', name: 'Vật liệu và linh kiện nano', faculty_code: 'FEPN' },
+  { code: '9440126.01QTD', name: 'Vật liệu và linh kiện nano', faculty_code: 'FEPN' },
+  { code: '9520309', name: 'Kỹ thuật vật liệu', faculty_code: 'FEPN' },
   { code: '9580201', name: 'Kỹ thuật xây dựng', faculty_code: 'FCE' },
 ];
 
@@ -587,14 +602,28 @@ export async function initDb(overrideUrl?: string) {
   await db.executeMultiple(V1_SCHEMA_SQL);
   await db.executeMultiple(V2_SCHEMA_SQL);
 
-  // Safe idempotent column migrations for existing v1 SQLite & live Cloudflare D1 databases
+  // Safe idempotent column migrations for existing v1/v2 SQLite & live Cloudflare D1 databases
   await ensureColumn('users', 'token_version', 'token_version INTEGER NOT NULL DEFAULT 1');
   await ensureColumn('users', 'expires_at', 'expires_at TEXT');
   await ensureColumn('users', 'last_login_at', 'last_login_at TEXT');
   await ensureColumn('phd_students', 'cohort_id', 'cohort_id INTEGER');
   await ensureColumn('phd_students', 'regulation_version_id', 'regulation_version_id INTEGER');
+  await ensureColumn('phd_students', 'cccd_passport', "cccd_passport TEXT DEFAULT ''");
+  await ensureColumn('phd_students', 'birth_place', "birth_place TEXT DEFAULT ''");
+  await ensureColumn('phd_students', 'accumulated_courses_summary', "accumulated_courses_summary TEXT DEFAULT ''");
+  await ensureColumn('phd_students', 'study_status_detail', "study_status_detail TEXT DEFAULT ''");
+  await ensureColumn('phd_students', 'doctoral_seminars_summary', "doctoral_seminars_summary TEXT DEFAULT ''");
+  await ensureColumn('phd_students', 'publications_raw_note', "publications_raw_note TEXT DEFAULT ''");
+  await ensureColumn('phd_students', 'ir_exempt', 'ir_exempt INTEGER NOT NULL DEFAULT 0');
+  await ensureColumn('phd_students', 'ir_exempt_decision_no', "ir_exempt_decision_no TEXT DEFAULT ''");
+  await ensureColumn('phd_students', 'library_deposit_date', "library_deposit_date TEXT DEFAULT ''");
+  await ensureColumn('phd_students', 'diploma_process_notes', "diploma_process_notes TEXT DEFAULT ''");
+  await ensureColumn('phd_students', 'diploma_appendix_status', "diploma_appendix_status TEXT DEFAULT ''");
   await ensureColumn('phd_progress_reports', 'cycle_id', 'cycle_id INTEGER');
   await ensureColumn('scientists', 'revision', 'revision INTEGER NOT NULL DEFAULT 1');
+  await ensureColumn('scientists', 'cccd_issue_date', "cccd_issue_date TEXT DEFAULT ''");
+  await ensureColumn('scientists', 'tax_code_issue_date', "tax_code_issue_date TEXT DEFAULT ''");
+  await ensureColumn('scientists', 'google_scholar_url', "google_scholar_url TEXT DEFAULT ''");
 
   // Seed default UET faculties and PhD majors if empty
   const facCount = Number((await db.execute('SELECT COUNT(*) as c FROM faculties')).rows[0]?.c || 0);
@@ -608,9 +637,9 @@ export async function initDb(overrideUrl?: string) {
   }
 
   const majorCount = Number((await db.execute('SELECT COUNT(*) as c FROM majors')).rows[0]?.c || 0);
+  const facs = (await db.execute('SELECT id, code FROM faculties')).rows as Array<{ id: number; code: string }>;
+  const facMap = new Map(facs.map((f) => [f.code, Number(f.id)]));
   if (majorCount === 0) {
-    const facs = (await db.execute('SELECT id, code FROM faculties')).rows as Array<{ id: number; code: string }>;
-    const facMap = new Map(facs.map((f) => [f.code, Number(f.id)]));
     for (const m of DEFAULT_UET_MAJORS) {
       const fid = facMap.get(m.faculty_code);
       if (fid) {
@@ -619,6 +648,18 @@ export async function initDb(overrideUrl?: string) {
           args: [m.code, m.name, fid],
         });
       }
+    }
+  } else {
+    // Idempotent v2.1 catalog sync: update Nano code 9510401 -> 9440126.01QTD & add Kỹ thuật vật liệu (9520309)
+    await db.execute({
+      sql: "UPDATE majors SET code = '9440126.01QTD' WHERE code = '9510401' AND NOT EXISTS (SELECT 1 FROM majors WHERE code = '9440126.01QTD')",
+    });
+    const fepnId = facMap.get('FEPN');
+    if (fepnId) {
+      await db.execute({
+        sql: "INSERT OR IGNORE INTO majors (code, name, faculty_id) VALUES ('9520309', 'Kỹ thuật vật liệu', ?)",
+        args: [fepnId],
+      });
     }
   }
 

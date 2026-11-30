@@ -153,7 +153,8 @@ export async function previewPaymentBatch(input: {
                ir2_scientist_id, ir2_sent_date,
                ir3_scientist_id, ir3_sent_date
         FROM phd_students
-        WHERE ir1_scientist_id IS NOT NULL OR ir2_scientist_id IS NOT NULL OR ir3_scientist_id IS NOT NULL
+        WHERE COALESCE(ir_exempt, 0) = 0
+          AND (ir1_scientist_id IS NOT NULL OR ir2_scientist_id IS NOT NULL OR ir3_scientist_id IS NOT NULL)
       `)
     ).rows as any[];
 

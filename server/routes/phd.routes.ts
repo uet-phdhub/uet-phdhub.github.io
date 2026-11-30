@@ -17,6 +17,7 @@ import type { AuthedRequest } from '../types';
 export const phdRouter = Router();
 
 const CONFIDENTIAL_IR_FIELDS = [
+  'ir_exempt', 'ir_exempt_decision_no',
   'ir1_scientist_id', 'ir1_info', 'ir1_sent_date',
   'ir2_scientist_id', 'ir2_info', 'ir2_sent_date',
   'ir_due_date', 'ir_declined_info',
@@ -151,6 +152,9 @@ export async function loadEnrichedPhdList(
       for (const f of CONFIDENTIAL_IR_FIELDS) {
         delete p[f];
       }
+      if (viewer.phd_student_id !== Number(raw.id)) {
+        delete p.cccd_passport;
+      }
     }
     const pid = Number(p.id);
     const pubs = (pubsMap.get(pid) || []).map((pub) => ({
@@ -276,6 +280,9 @@ export async function loadEnrichedPhdDetail(phdId: number, viewer: AuthUser) {
     for (const f of CONFIDENTIAL_IR_FIELDS) {
       delete cleanRow[f];
     }
+    if (viewer.phd_student_id !== Number(row.id)) {
+      delete cleanRow.cccd_passport;
+    }
   }
 
   const publications = (pubsRes.rows as any[]).map((pub) => ({
@@ -351,27 +358,29 @@ phdRouter.get('/api/phd-students/:id', authenticateToken, async (req: AuthedRequ
 });
 
 const PHD_MUTABLE_FIELDS = [
-  'phd_code', 'full_name', 'dob', 'gender', 'email', 'phone', 'faculty_id', 'major_id', 'cohort', 'cohort_id', 'regulation_version_id',
+  'phd_code', 'cccd_passport', 'full_name', 'dob', 'birth_place', 'gender', 'email', 'phone', 'faculty_id', 'major_id', 'cohort', 'cohort_id', 'regulation_version_id',
   'work_unit', 'admission_category', 'entrance_foreign_language', 'graduated_major_applied',
   'supplementary_courses', 'degree_verification_status', 'degree_verification_note',
   'enrollment_date', 'admission_decision_no', 'admission_decision_date',
   'training_start_date', 'standard_deadline', 'max_deadline',
   'output_foreign_language', 'output_fl_review_deadline',
-  'accumulated_credits', 'study_status',
+  'accumulated_credits', 'accumulated_courses_summary', 'study_status', 'study_status_detail',
   'dissertation_title', 'topic_supervisor_decision_no', 'topic_supervisor_decision_date',
-  'progress_report_summary', 'teaching_and_academic_activities', 'thesis_progress_by_term',
+  'progress_report_summary', 'doctoral_seminars_summary', 'teaching_and_academic_activities', 'publications_raw_note', 'thesis_progress_by_term',
   'seminar_decision_no', 'seminar_date', 'seminar_result',
   'title_change_decision_no', 'adjusted_dissertation_title',
+  'ir_exempt', 'ir_exempt_decision_no',
   'ir1_scientist_id', 'ir1_info', 'ir1_sent_date',
   'ir2_scientist_id', 'ir2_info', 'ir2_sent_date',
   'ir_due_date', 'ir_declined_info',
   'ir3_scientist_id', 'ir3_info', 'ir3_sent_date',
   'ir_result', 'ir_notes',
   'defense_council_decision_no', 'defense_council_decision_date', 'defense_date',
-  'post_defense_resubmit_date', 'dossier_completion_evidences', 'final_dossier_submit_date',
+  'post_defense_resubmit_date', 'dossier_completion_evidences', 'library_deposit_date', 'final_dossier_submit_date',
   'appraisal_status', 'appraisal_result',
   'diploma_serial_no', 'diploma_registry_no', 'degree_award_decision_no',
   'diploma_signed_date', 'graduation_year', 'diploma_received_date',
+  'diploma_process_notes', 'diploma_appendix_status',
   'other_notes', 'is_completed',
 ];
 
@@ -383,7 +392,7 @@ function normalizePhdPayload(body: Record<string, any>) {
         data[field] = body[field] === '' || body[field] === null ? null : Number(body[field]);
       } else if (field === 'accumulated_credits') {
         data[field] = Number(body[field]) || 0;
-      } else if (field === 'is_completed') {
+      } else if (field === 'is_completed' || field === 'ir_exempt') {
         data[field] = body[field] ? 1 : 0;
       } else if (field === 'email') {
         data[field] = body[field] ? String(body[field]).trim().toLowerCase() : null;

@@ -1,6 +1,6 @@
 # TÀI LIỆU THIẾT KẾ HỆ THỐNG (SDS)
 ## Hệ thống Quản lý Nghiên cứu sinh — UET PhDHub
-**Phiên bản tài liệu:** 2.0 (Đồng bộ với `SRS_Tai_lieu_Yeu_cau_UET_PhDHub.md` v2.0)  
+**Phiên bản tài liệu:** 2.1 (Đồng bộ với `SRS_Tai_lieu_Yeu_cau_UET_PhDHub.md` v2.1 — Mở rộng lược đồ `"DL gốc đang dùng"`, tách hệ số Quota/Giờ chuẩn, Multi-sheet Importer & Báo cáo `"TK quy mo"` / `"TK số lượng HD LATS"`)  
 **Hạ tầng vận hành thực tế:** GitHub Pages (`https://uet-phdhub.github.io`) · Render.com Singapore (`https://uet-phdhub-api.onrender.com`) · Cloudflare D1 (`uet-phdhub-db`, APAC) · Cloudflare R2 (`uet-phdhub-documents`, APAC)  
 
 ---
@@ -236,12 +236,41 @@ erDiagram
     }
 ```
 
-### 3.3. Thay đổi Cột bổ sung trên Bảng Hiện có (Migration An toàn)
+### 3.3. Thay đổi Cột bổ sung trên Bảng Hiện có (Migration An toàn v2.0 → v2.1)
 - Bảng `users`: thêm `token_version INTEGER NOT NULL DEFAULT 1`, `expires_at TEXT`, `last_login_at TEXT`.
-- Bảng `phd_students`: thêm `cohort_id INTEGER REFERENCES cohorts(id)`, `regulation_version_id INTEGER REFERENCES regulation_versions(id)`.
+- Bảng `phd_students`:
+  - v2.0: `cohort_id INTEGER REFERENCES cohorts(id)`, `regulation_version_id INTEGER REFERENCES regulation_versions(id)`.
+  - **v2.1 (Đồng bộ `"DL gốc đang dùng"`)**: `cccd_passport TEXT DEFAULT ''`, `birth_place TEXT DEFAULT ''`, `study_status_detail TEXT DEFAULT ''`, `accumulated_courses_summary TEXT DEFAULT ''`, `doctoral_seminars_summary TEXT DEFAULT ''`, `publications_raw_note TEXT DEFAULT ''`, `ir_exempt INTEGER NOT NULL DEFAULT 0`, `ir_exempt_decision_no TEXT DEFAULT ''`, `library_deposit_date TEXT DEFAULT ''`, `diploma_process_notes TEXT DEFAULT ''`, `diploma_appendix_status TEXT DEFAULT ''`.
 - Bảng `phd_progress_reports`: thêm `cycle_id INTEGER REFERENCES reporting_cycles(id)`.
-- Bảng `scientists`: thêm `revision INTEGER NOT NULL DEFAULT 1`.
+- Bảng `scientists`:
+  - v2.0: `revision INTEGER NOT NULL DEFAULT 1`.
+  - **v2.1 (Đồng bộ `DS PBDL` & `danh sách hội đồng`)**: `google_scholar_url TEXT DEFAULT ''`, `cccd_issue_date TEXT DEFAULT ''`, `tax_code_issue_date TEXT DEFAULT ''`.
+- **Chuẩn hóa danh mục gốc (`majors`, `cohorts`)**: cập nhật mã ngành `Vật liệu và linh kiện nano` thành `9440126.01QTD`; bổ sung ngành `9520309` — `Kỹ thuật vật liệu` (Khoa VLKT & CNNN `FEPN`); đồng bộ các khóa `QH-2014` → `QH-2026 (K33)`.
 - Ràng buộc chống thanh toán trùng trên `payment_items`: `UNIQUE(source_type, source_id)` cho các dòng thuộc đợt có trạng thái `confirmed` hoặc `paid` (hoặc kiểm tra transaction khi chốt đợt).
+
+### 3.4. Thiết kế Bộ Quy chế tách 2 hệ số (`shared/regulation3638.ts`)
+- Bổ sung 4 trường cấu hình trong `Regulation3638Config` (tương thích ngược với cấu hình JSON cũ qua `mergeRegulationConfig`):
+  - **Hệ số định mức số lượng NCS (Quota)**: `weightIndependent = 1.0`, `weightPrimary = 2/3` (`0.6667`), `weightSecondary = 1/3` (`0.3333`), `weightCo = 0.5`.
+  - **Hệ số tính giờ chuẩn hướng dẫn**: `hoursWeightIndependent = 1.0`, `hoursWeightPrimary = 0.5`, `hoursWeightSecondary = 0.3`, `hoursWeightCo = 0.5`.
+  - **Trạng thái tính vào Quota**: `quotaCountedStatuses = ['studying', 'extended', 'ready_defense', 'defended']`.
+- Kết quả `SupervisorQuotaEvaluation` trả đồng thời `equivalentLoad` (theo hệ số Quota), `hoursLoad` (theo hệ số Giờ chuẩn) và `standardHours = round2(hoursLoad * standardHoursPerUnit)`.
+
+### 3.5. Thiết kế Engine Import Đa Sheet & 5 Báo cáo Export (`server/services/excel.ts`)
+1. **Workbook Master Importer (`POST /api/excel/import/workbook/preview` & `/commit`)**:
+   - Tự phát hiện tối đa 5 sheet dữ liệu chuẩn trong 1 tệp `.xlsx`: `"DL gốc đang dùng"`, `"CBHD"`, `"DS PBDL"`, `"danh sách hội đồng"`, `"DS tiểu ban seminar"`.
+   - **Bộ chuẩn hóa dữ liệu**:
+     - Lọc dòng mẫu/hướng dẫn (dòng có `VD:`, `O nay tinh tu dong`, `PGS. Nguyễn Thị X`...) và dòng rác cuối bảng (thiếu cả Mã NCS lẫn Họ tên).
+     - Chuẩn hóa toàn bộ chuỗi sang Unicode **NFC**.
+     - Khôi phục số `0` đầu cho SĐT VN bị Excel lưu dạng số (9 chữ số bắt đầu bằng `3/5/7/8/9`) và cảnh báo CCCD < 12 chữ số.
+     - Chuẩn hóa ngày hỗn hợp (Excel serial + `DD/MM/YYYY`), tự sửa lỗi gõ năm 3 chữ số (`25/07/224` → `2024-07-25` có gắn cảnh báo trên preview), tách ngày chính khi 1 ô ghi 2 ngày (`"16/6/2026 và 19/6/2026"`).
+     - Nhận diện ô gộp ngang `AV:AY`/`AV:BC` và văn bản `Đặc cách`/`Bỏ qua quy trình phản biện độc lập` → đặt `ir_exempt = 1`, `ir_exempt_decision_no`.
+     - Bộ phân loại 2 tầng cho cột `Trình trạng học`: ánh xạ chuẩn vào enum `study_status` (`studying`, `extended`, `deferred`, `ready_defense`, `defended`, `graduated`, `withdrawn`, `transferred`) + tự xác định `is_completed` (`1` với `graduated`/`withdrawn`/`transferred`) + lưu nguyên văn vào `study_status_detail`.
+     - Bộ trích xuất CBHD (`parseSupervisorCell`): bóc tách `Học hàm/Học vị`, `Họ tên`, `Đơn vị công tác`, `Email` và `SĐT` nhúng trên nhiều dòng; ưu tiên mã vai trò tường minh (`1/2/3/4`) từ sheet `CBHD` khi có, fallback suy luận (`chỉ có AF` → `independent`, `AF + AG` → `primary` + `secondary`).
+2. **Endpoints Export mở rộng**:
+   - `GET /api/excel/export/phd-students`: xuất Sổ tổng NCS tương thích `"DL gốc đang dùng"` (70+ cột, có chọn kèm PBĐL mật).
+   - `GET /api/excel/export/training-scale`: xuất Báo cáo Quy mô đào tạo `"TK quy mo"` (Khoa / Ngành × Khóa × 4 chỉ tiêu).
+   - `GET /api/excel/export/supervisor-load`: xuất Báo cáo `"TK số lượng HD LATS"` (Khoa → CBHD → Độc lập / Chính / Phụ / Đồng HD kèm danh sách `NCS, Khóa`, Tổng Quota & Giờ chuẩn).
+   - `GET /api/excel/export/supervisor-quota` & `GET /api/excel/export/scientists`: xuất bảng kê Quota & Cán bộ đầy đủ Google Scholar, Ngày cấp CCCD/MST.
 
 ---
 

@@ -22,6 +22,7 @@ export const STUDY_STATUS_LABELS: Record<StudyStatus, string> = {
   defended: 'Đã bảo vệ LATS',
   graduated: 'Đã cấp bằng TS',
   withdrawn: 'Thôi học / Hết hạn',
+  transferred: 'Chuyển CSĐT',
 };
 
 export const SUPERVISION_ROLE_LABELS: Record<SupervisionRole, string> = {
@@ -103,11 +104,15 @@ export const DEFAULT_REGULATION_3638_CONFIG: Regulation3638Config = {
   quotaPgsTskh: 5,
   quotaTs: 3,
   weightIndependent: 1.0,
-  weightPrimary: 0.5,
-  weightSecondary: 0.3,
+  weightPrimary: 0.6667,
+  weightSecondary: 0.3333,
   weightCo: 0.5,
+  hoursWeightIndependent: 1.0,
+  hoursWeightPrimary: 0.5,
+  hoursWeightSecondary: 0.3,
+  hoursWeightCo: 0.5,
   standardHoursPerUnit: 50,
-  quotaCountedStatuses: ['studying', 'extended', 'ready_defense'],
+  quotaCountedStatuses: ['studying', 'extended', 'ready_defense', 'defended'],
   deadlineWarnDays: 90,
   deadlineUrgentDays: 30,
   flWarnDays: 60,
@@ -299,11 +304,29 @@ export function getSupervisionWeight(
     case 'independent':
       return Number(config.weightIndependent ?? 1.0);
     case 'primary':
-      return Number(config.weightPrimary ?? 0.5);
+      return Number(config.weightPrimary ?? 0.6667);
     case 'secondary':
-      return Number(config.weightSecondary ?? 0.3);
+      return Number(config.weightSecondary ?? 0.3333);
     case 'co':
       return Number(config.weightCo ?? 0.5);
+    default:
+      return 0;
+  }
+}
+
+export function getSupervisionHoursWeight(
+  role: SupervisionRole,
+  config: Regulation3638Config = DEFAULT_REGULATION_3638_CONFIG
+): number {
+  switch (role) {
+    case 'independent':
+      return Number(config.hoursWeightIndependent ?? 1.0);
+    case 'primary':
+      return Number(config.hoursWeightPrimary ?? 0.5);
+    case 'secondary':
+      return Number(config.hoursWeightSecondary ?? 0.3);
+    case 'co':
+      return Number(config.hoursWeightCo ?? 0.5);
     default:
       return 0;
   }
@@ -345,7 +368,7 @@ export function calculateSupervisorQuotaAndHours(
   researchEval?: ScientistResearchEvaluation | null,
   config: Regulation3638Config = DEFAULT_REGULATION_3638_CONFIG
 ): SupervisorQuotaEvaluation {
-  const countedSet = new Set<string>(config.quotaCountedStatuses || ['studying', 'extended', 'ready_defense']);
+  const countedSet = new Set<string>(config.quotaCountedStatuses || ['studying', 'extended', 'ready_defense', 'defended']);
   const countsByRole: Record<SupervisionRole, number> = {
     independent: 0,
     primary: 0,
@@ -354,6 +377,7 @@ export function calculateSupervisorQuotaAndHours(
   };
 
   let equivalentLoad = 0;
+  let hoursLoad = 0;
   let activeStudentCount = 0;
 
   for (const sup of supervisions) {
@@ -364,11 +388,13 @@ export function calculateSupervisorQuotaAndHours(
     if (r in countsByRole) {
       countsByRole[r] += 1;
       equivalentLoad += getSupervisionWeight(r, config);
+      hoursLoad += getSupervisionHoursWeight(r, config);
       activeStudentCount += 1;
     }
   }
 
   equivalentLoad = round2(equivalentLoad);
+  hoursLoad = round2(hoursLoad);
   const baseQuota = getBaseQuotaByTitle(scientist.academic_rank || '', scientist.academic_degree || '', config);
   const isSpecialApproved = Boolean(scientist.special_quota_approved);
   const effectiveQuota =
@@ -379,7 +405,7 @@ export function calculateSupervisorQuotaAndHours(
   const eligibleForSpecialRequest = Boolean(
     researchEval?.excellentByPublications || scientist.has_major_grant_scholarship
   );
-  const standardHours = round2(equivalentLoad * Number(config.standardHoursPerUnit || 50));
+  const standardHours = round2(hoursLoad * Number(config.standardHoursPerUnit || 50));
   const utilizationRatio = effectiveQuota > 0 ? round2(equivalentLoad / effectiveQuota) : equivalentLoad > 0 ? 1.5 : 0;
 
   let status: 'ok' | 'near_limit' | 'over_limit' = 'ok';
@@ -399,6 +425,7 @@ export function calculateSupervisorQuotaAndHours(
     activeStudentCount,
     countsByRole,
     equivalentLoad,
+    hoursLoad,
     standardHours,
     utilizationRatio,
     status,
@@ -460,6 +487,7 @@ export function computeDeadlinesCountdown(
     output_fl_review_deadline?: string | null;
     ir_due_date?: string | null;
     ir_result?: string | null;
+    ir_exempt?: number | boolean | null;
     study_status?: string | null;
     is_completed?: number | boolean | null;
   },
@@ -471,7 +499,8 @@ export function computeDeadlinesCountdown(
     phd.is_completed ||
     phd.study_status === 'graduated' ||
     phd.study_status === 'defended' ||
-    phd.study_status === 'withdrawn'
+    phd.study_status === 'withdrawn' ||
+    phd.study_status === 'transferred'
   );
 
   const summary: PhdDeadlinesSummary = {
@@ -481,7 +510,7 @@ export function computeDeadlinesCountdown(
   };
 
   if (includeConfidential) {
-    const irDone = closed || Boolean(phd.ir_result && String(phd.ir_result).trim());
+    const irDone = closed || Boolean(phd.ir_exempt) || Boolean(phd.ir_result && String(phd.ir_result).trim());
     summary.irDue = buildDeadlineMetric(phd.ir_due_date, config.irWarnDays * 2, config.irWarnDays, irDone, now);
   }
   return summary;

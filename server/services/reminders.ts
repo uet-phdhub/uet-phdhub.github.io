@@ -11,10 +11,10 @@ export async function scanAndQueueDeadlineReminders(actorUserId?: number | null)
   const phds = (
     await db.execute(`
       SELECT p.id, p.phd_code, p.full_name, p.email, p.standard_deadline, p.max_deadline,
-             p.output_fl_review_deadline, p.ir_due_date, p.ir_result, p.study_status, p.is_completed
+             p.output_fl_review_deadline, p.ir_due_date, p.ir_result, p.ir_exempt, p.study_status, p.is_completed
       FROM phd_students p
       WHERE p.is_completed = 0
-        AND p.study_status NOT IN ('graduated', 'defended', 'withdrawn')
+        AND p.study_status NOT IN ('graduated', 'defended', 'withdrawn', 'transferred')
     `)
   ).rows as any[];
 

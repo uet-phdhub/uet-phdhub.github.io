@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import { MAX_DOCUMENT_BYTES } from '../config';
+import { db } from '../db';
 import { authenticateToken, isAdminOrStaff, requireRoles } from '../middlewares/auth';
 import { recordSecretAccess } from '../services/audit';
 import {
@@ -7,11 +8,15 @@ import {
   buildScientistTemplateWorkbook,
   commitPhdImport,
   commitScientistImport,
+  commitWorkbookImport,
   exportPhdListWorkbook,
   exportScientistPaymentWorkbook,
+  exportSupervisorLoadWorkbook,
   exportSupervisorQuotaWorkbook,
+  exportTrainingScaleWorkbook,
   previewPhdImport,
   previewScientistImport,
+  previewWorkbookImport,
 } from '../services/excel';
 import { getRegulationConfig } from '../services/settings';
 import type { AuthedRequest } from '../types';
@@ -38,6 +43,42 @@ const rawExcelMiddleware = express.raw({
   type: '*/*',
   limit: `${Math.ceil(MAX_DOCUMENT_BYTES / (1024 * 1024)) + 1}mb`,
 });
+
+// Master Multi-Sheet Workbook Import (DL gốc + CBHD + DS PBDL + Hội đồng + Seminar)
+excelRouter.post(
+  '/api/excel/import/workbook/preview',
+  authenticateToken,
+  requireRoles('admin', 'staff'),
+  rawExcelMiddleware,
+  async (req: AuthedRequest, res) => {
+    try {
+      const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.from([]);
+      if (!buf.length) return res.status(400).json({ error: 'Vui lòng chọn file Excel Workbook (.xlsx).' });
+      let filename = String(req.headers['x-file-name'] || 'uet-workbook.xlsx');
+      try {
+        filename = decodeURIComponent(filename);
+      } catch {}
+      const result = await previewWorkbookImport(buf, filename, req.user!.id);
+      res.json(result);
+    } catch (err: any) {
+      res.status(422).json({ error: err?.message || 'Không đọc được file Workbook tổng.' });
+    }
+  }
+);
+
+excelRouter.post(
+  '/api/excel/import/workbook/:previewId/commit',
+  authenticateToken,
+  requireRoles('admin', 'staff'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const result = await commitWorkbookImport(String(req.params.previewId), req.user!);
+      res.json(result);
+    } catch (err: any) {
+      res.status(409).json({ error: err?.message || 'Không thể commit bản xem trước Workbook.' });
+    }
+  }
+);
 
 excelRouter.post(
   '/api/excel/import/phd-students/preview',
@@ -126,11 +167,34 @@ excelRouter.get('/api/excel/export/phd-students', authenticateToken, requireRole
   );
   const includeConfidential = q.includeConfidential === 'true' && isAdminOrStaff(req.user!);
   if (includeConfidential) {
-    await recordSecretAccess(req.user, 'ir_export', 'all', `Xuất Excel danh sách NCS kèm cột PBĐL mật (${items.length} hồ sơ)`, req);
+    await recordSecretAccess(req.user, 'ir_export', 'all', `Xuất Excel Sổ tổng NCS kèm CCCD & PBĐL mật (${items.length} hồ sơ)`, req);
   }
   const buf = exportPhdListWorkbook(items, config, includeConfidential);
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  res.setHeader('Content-Disposition', `attachment; filename="UET_DanhSach_NCS_${new Date().toISOString().slice(0, 10)}.xlsx"`);
+  res.setHeader('Content-Disposition', `attachment; filename="UET_DL_Goc_NCS_${new Date().toISOString().slice(0, 10)}.xlsx"`);
+  res.send(buf);
+});
+
+excelRouter.get('/api/excel/export/training-scale', authenticateToken, requireRoles('admin', 'staff'), async (req: AuthedRequest, res) => {
+  const [items, facsRes, majorsRes] = await Promise.all([
+    loadEnrichedPhdList({}, req.user!),
+    db.execute('SELECT * FROM faculties WHERE active = 1 ORDER BY id ASC'),
+    db.execute('SELECT * FROM majors WHERE active = 1 ORDER BY id ASC'),
+  ]);
+  const buf = exportTrainingScaleWorkbook(items, facsRes.rows as any[], majorsRes.rows as any[]);
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="UET_TK_QuyMo_NCS_${new Date().toISOString().slice(0, 10)}.xlsx"`);
+  res.send(buf);
+});
+
+excelRouter.get('/api/excel/export/supervisor-load', authenticateToken, requireRoles('admin', 'staff'), async (req: AuthedRequest, res) => {
+  const [config, items] = await Promise.all([
+    getRegulationConfig(),
+    loadEnrichedScientists({ listType: 'all' }, req.user!),
+  ]);
+  const buf = exportSupervisorLoadWorkbook(items, config);
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="UET_TK_SoLuong_HD_LATS_${new Date().toISOString().slice(0, 10)}.xlsx"`);
   res.send(buf);
 });
 

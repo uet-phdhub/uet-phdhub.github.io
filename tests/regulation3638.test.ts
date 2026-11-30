@@ -59,7 +59,7 @@ test('Quy chế 3638: detects excellent research capacity (>= 3 WoS/Scopus/year 
   assert.equal(evalRes.totalPoints, 18);
 });
 
-test('Supervisor Quota & Teaching Hours: weighted 1 / 0.5 / 0.3 / 0.5 on active NCS only', () => {
+test('Supervisor Quota (1 / 2/3 / 1/3 / 0.5 incl. defended) & Teaching Hours (1 / 0.5 / 0.3 / 0.5)', () => {
   const scientist = {
     academic_rank: 'PGS',
     academic_degree: 'TS',
@@ -68,18 +68,20 @@ test('Supervisor Quota & Teaching Hours: weighted 1 / 0.5 / 0.3 / 0.5 on active 
     has_major_grant_scholarship: 0,
   };
   const supervisions: any[] = [
-    { role: 'independent', study_status: 'studying', is_active: 1, is_completed: 0 }, // 1.0
-    { role: 'primary', study_status: 'extended', is_active: 1, is_completed: 0 },     // 0.5
-    { role: 'secondary', study_status: 'ready_defense', is_active: 1, is_completed: 0 }, // 0.3
-    { role: 'co', study_status: 'studying', is_active: 1, is_completed: 0 },          // 0.5
-    { role: 'independent', study_status: 'graduated', is_active: 1, is_completed: 1 }, // excluded
+    { role: 'independent', study_status: 'studying', is_active: 1, is_completed: 0 },     // Quota 1.0 | Hours 1.0
+    { role: 'primary', study_status: 'extended', is_active: 1, is_completed: 0 },         // Quota 0.6667 | Hours 0.5
+    { role: 'secondary', study_status: 'ready_defense', is_active: 1, is_completed: 0 },  // Quota 0.3333 | Hours 0.3
+    { role: 'co', study_status: 'defended', is_active: 1, is_completed: 0 },              // Quota 0.5 | Hours 0.5 (still counted until graduated!)
+    { role: 'independent', study_status: 'graduated', is_active: 1, is_completed: 1 },    // excluded
+    { role: 'independent', study_status: 'transferred', is_active: 1, is_completed: 1 },  // excluded
   ];
 
   const q = calculateSupervisorQuotaAndHours(scientist, supervisions, null, DEFAULT_REGULATION_3638_CONFIG);
   assert.equal(q.baseQuota, 5);
   assert.equal(q.effectiveQuota, 5);
   assert.equal(q.activeStudentCount, 4);
-  assert.equal(q.equivalentLoad, 2.3);
+  assert.equal(q.equivalentLoad, 2.5);
+  assert.equal(q.hoursLoad, 2.3);
   assert.equal(q.standardHours, 115); // 2.3 * 50
   assert.equal(q.status, 'ok');
 });

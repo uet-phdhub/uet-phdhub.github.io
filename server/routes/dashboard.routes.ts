@@ -73,7 +73,7 @@ dashboardRouter.get('/api/dashboard/summary', authenticateToken, requireRoles('a
   for (const p of phds) {
     const st = String(p.study_status || 'studying') as StudyStatus;
     byStatus[st] = (byStatus[st] || 0) + 1;
-    if (!p.is_completed && ['studying', 'extended', 'ready_defense'].includes(st)) {
+    if (!p.is_completed && ['studying', 'extended', 'ready_defense', 'defended'].includes(st)) {
       activePhdCount++;
     }
 
@@ -81,8 +81,8 @@ dashboardRouter.get('/api/dashboard/summary', authenticateToken, requireRoles('a
     if (byFacultyMap.has(facKey)) {
       const f = byFacultyMap.get(facKey)!;
       f.total++;
-      if (!p.is_completed && ['studying', 'extended', 'ready_defense'].includes(st)) f.studying++;
-      if (st === 'graduated' || st === 'defended') f.graduated++;
+      if (!p.is_completed && ['studying', 'extended', 'ready_defense', 'defended'].includes(st)) f.studying++;
+      if (st === 'graduated') f.graduated++;
     }
 
     const pubs = phdPubsByPhd.get(Number(p.id)) || [];
@@ -92,7 +92,7 @@ dashboardRouter.get('/api/dashboard/summary', authenticateToken, requireRoles('a
     else pubNotMetCount++;
 
     const dl = computeDeadlinesCountdown(p, config, true);
-    if (p.ir_due_date && !p.ir_result && !p.is_completed) {
+    if (!p.ir_exempt && p.ir_due_date && !p.ir_result && !p.is_completed) {
       pendingIrCount++;
     }
 
@@ -195,7 +195,7 @@ dashboardRouter.get('/api/dashboard/summary', authenticateToken, requireRoles('a
     kpis: {
       totalPhds: phds.length,
       activePhds: activePhdCount,
-      graduatedPhds: (byStatus.graduated || 0) + (byStatus.defended || 0),
+      graduatedPhds: byStatus.graduated || 0,
       pubMetCount,
       pubInProgressCount,
       pubNotMetCount,

@@ -14,7 +14,7 @@ import type { AuthedRequest } from '../types';
 
 export const scientistsRouter = Router();
 
-const FINANCIAL_FIELDS = ['cccd', 'tax_code', 'bank_account', 'bank_name'];
+const FINANCIAL_FIELDS = ['cccd', 'cccd_issue_date', 'tax_code', 'tax_code_issue_date', 'bank_account', 'bank_name'];
 
 export async function loadEnrichedScientists(
   filters: {
@@ -66,9 +66,11 @@ export async function loadEnrichedScientists(
   const [pubsRes, supsRes, commRes, irRes] = await Promise.all([
     db.execute({ sql: `SELECT * FROM scientist_publications WHERE scientist_id IN (${ph}) ORDER BY pub_year DESC, id DESC`, args: ids }),
     db.execute({
-      sql: `SELECT ps.*, p.phd_code, p.full_name as phd_name, p.study_status, p.is_completed, p.dissertation_title
+      sql: `SELECT ps.*, p.phd_code, p.full_name as phd_name, p.cohort, p.study_status, p.is_completed, p.dissertation_title,
+                   f.short_name as faculty_short_name, f.name as faculty_name
             FROM phd_supervisions ps
             JOIN phd_students p ON p.id = ps.phd_student_id
+            LEFT JOIN faculties f ON f.id = p.faculty_id
             WHERE ps.scientist_id IN (${ph})`,
       args: ids,
     }),
@@ -245,12 +247,12 @@ scientistsRouter.post('/api/scientists', authenticateToken, requireRoles('admin'
     const ins = await db.execute({
       sql: `INSERT INTO scientists (
               full_name, academic_rank, academic_degree, title_display, recognition_year,
-              specialization, work_unit, is_internal, email, phone,
-              bank_account, bank_name, cccd, tax_code,
+              specialization, work_unit, is_internal, email, phone, google_scholar_url,
+              bank_account, bank_name, cccd, cccd_issue_date, tax_code, tax_code_issue_date,
               is_supervisor, is_seminar_member, is_independent_reviewer, is_defense_council_member,
               supervisor_eligible_roles, special_quota_approved, special_quota_limit,
               special_quota_reason, special_quota_decision, has_major_grant_scholarship, notes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         String(b.full_name).trim(),
         rank,
@@ -262,10 +264,13 @@ scientistsRouter.post('/api/scientists', authenticateToken, requireRoles('admin'
         b.is_internal === false || b.is_internal === 0 ? 0 : 1,
         email,
         String(b.phone || '').trim(),
+        String(b.google_scholar_url || '').trim(),
         String(b.bank_account || '').trim(),
         String(b.bank_name || '').trim(),
         String(b.cccd || '').trim(),
+        String(b.cccd_issue_date || '').trim(),
         String(b.tax_code || '').trim(),
+        String(b.tax_code_issue_date || '').trim(),
         b.is_supervisor ? 1 : 0,
         b.is_seminar_member ? 1 : 0,
         b.is_independent_reviewer ? 1 : 0,
@@ -312,8 +317,8 @@ scientistsRouter.put('/api/scientists/:id', authenticateToken, async (req: Authe
       await db.execute({
         sql: `UPDATE scientists
               SET full_name = ?, academic_rank = ?, academic_degree = ?, title_display = ?, recognition_year = ?,
-                  specialization = ?, work_unit = ?, is_internal = ?, email = ?, phone = ?,
-                  bank_account = ?, bank_name = ?, cccd = ?, tax_code = ?,
+                  specialization = ?, work_unit = ?, is_internal = ?, email = ?, phone = ?, google_scholar_url = ?,
+                  bank_account = ?, bank_name = ?, cccd = ?, cccd_issue_date = ?, tax_code = ?, tax_code_issue_date = ?,
                   is_supervisor = ?, is_seminar_member = ?, is_independent_reviewer = ?, is_defense_council_member = ?,
                   supervisor_eligible_roles = ?, special_quota_approved = ?, special_quota_limit = ?,
                   special_quota_reason = ?, special_quota_decision = ?, has_major_grant_scholarship = ?,
@@ -330,10 +335,13 @@ scientistsRouter.put('/api/scientists/:id', authenticateToken, async (req: Authe
           b.is_internal !== undefined ? (b.is_internal ? 1 : 0) : existing.is_internal,
           b.email !== undefined ? (b.email ? String(b.email).trim().toLowerCase() : null) : existing.email,
           String(b.phone ?? existing.phone).trim(),
+          String(b.google_scholar_url ?? existing.google_scholar_url ?? '').trim(),
           String(b.bank_account ?? existing.bank_account).trim(),
           String(b.bank_name ?? existing.bank_name).trim(),
           String(b.cccd ?? existing.cccd).trim(),
+          String(b.cccd_issue_date ?? existing.cccd_issue_date ?? '').trim(),
           String(b.tax_code ?? existing.tax_code).trim(),
+          String(b.tax_code_issue_date ?? existing.tax_code_issue_date ?? '').trim(),
           b.is_supervisor !== undefined ? (b.is_supervisor ? 1 : 0) : existing.is_supervisor,
           b.is_seminar_member !== undefined ? (b.is_seminar_member ? 1 : 0) : existing.is_seminar_member,
           b.is_independent_reviewer !== undefined ? (b.is_independent_reviewer ? 1 : 0) : existing.is_independent_reviewer,
@@ -351,20 +359,23 @@ scientistsRouter.put('/api/scientists/:id', authenticateToken, async (req: Authe
         ],
       });
     } else {
-      // Self update by scientist (work unit, specialization, contact, bank/tax/cccd)
+      // Self update by scientist (work unit, specialization, contact, scholar, bank/tax/cccd)
       await db.execute({
         sql: `UPDATE scientists
-              SET specialization = ?, work_unit = ?, phone = ?, bank_account = ?, bank_name = ?,
-                  cccd = ?, tax_code = ?, updated_at = datetime('now', '+7 hours')
+              SET specialization = ?, work_unit = ?, phone = ?, google_scholar_url = ?, bank_account = ?, bank_name = ?,
+                  cccd = ?, cccd_issue_date = ?, tax_code = ?, tax_code_issue_date = ?, updated_at = datetime('now', '+7 hours')
               WHERE id = ?`,
         args: [
           String(b.specialization ?? existing.specialization).trim(),
           String(b.work_unit ?? existing.work_unit).trim(),
           String(b.phone ?? existing.phone).trim(),
+          String(b.google_scholar_url ?? existing.google_scholar_url ?? '').trim(),
           String(b.bank_account ?? existing.bank_account).trim(),
           String(b.bank_name ?? existing.bank_name).trim(),
           String(b.cccd ?? existing.cccd).trim(),
+          String(b.cccd_issue_date ?? existing.cccd_issue_date ?? '').trim(),
           String(b.tax_code ?? existing.tax_code).trim(),
+          String(b.tax_code_issue_date ?? existing.tax_code_issue_date ?? '').trim(),
           sid,
         ],
       });

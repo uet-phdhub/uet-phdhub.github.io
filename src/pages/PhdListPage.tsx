@@ -46,7 +46,7 @@ function statusTone(status: string): StatusTone {
   if (status === 'graduated' || status === 'defended') return 'success';
   if (status === 'ready_defense') return 'info';
   if (status === 'extended' || status === 'deferred') return 'warning';
-  if (status === 'withdrawn') return 'error';
+  if (status === 'withdrawn' || status === 'transferred') return 'error';
   return 'neutral';
 }
 

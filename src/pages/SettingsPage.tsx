@@ -1,8 +1,8 @@
 import { Database, Download, LogOut, Plus, RefreshCw, Save, Send, ShieldAlert, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { DEFAULT_REGULATION_3638_CONFIG, PUBLICATION_TYPE_LABELS } from '../../shared/regulation3638';
-import type { EmailTemplateItem, FeeRateItem, PublicationType, Regulation3638Config, SystemBannerConfig } from '../../shared/types';
+import { DEFAULT_REGULATION_3638_CONFIG, PUBLICATION_TYPE_LABELS, STUDY_STATUS_LABELS } from '../../shared/regulation3638';
+import type { EmailTemplateItem, FeeRateItem, PublicationType, Regulation3638Config, StudyStatus, SystemBannerConfig } from '../../shared/types';
 import type { AppCatalogs } from '../App';
 import { apiFetch, downloadBlob } from '../shared/api';
 import { formatDateTimeVN, formatDateVN } from '../shared/format';
@@ -301,16 +301,41 @@ export function SettingsPage({
           <form id="reg-3638-form" onSubmit={handleSaveRegulation}>
             <Panel className="divide-y divide-slate-200">
               <div className="p-5 space-y-3.5">
-                <h2 className="font-display text-sm font-semibold text-slate-900">Quota & Giờ hướng dẫn</h2>
+                <h2 className="font-display text-sm font-semibold text-slate-900">Quota & Giờ chuẩn hướng dẫn</h2>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
                   <Field label="Trần Giáo sư (GS)"><input type="number" value={cfg.quotaGs} onChange={(e) => setCfg({ ...cfg, quotaGs: Number(e.target.value) })} /></Field>
                   <Field label="Trần PGS / TSKH"><input type="number" value={cfg.quotaPgsTskh} onChange={(e) => setCfg({ ...cfg, quotaPgsTskh: Number(e.target.value) })} /></Field>
                   <Field label="Trần Tiến sĩ (TS)"><input type="number" value={cfg.quotaTs} onChange={(e) => setCfg({ ...cfg, quotaTs: Number(e.target.value) })} /></Field>
                   <Field label="Giờ chuẩn / 1.0"><input type="number" value={cfg.standardHoursPerUnit} onChange={(e) => setCfg({ ...cfg, standardHoursPerUnit: Number(e.target.value) })} /></Field>
-                  <Field label="Hệ số Độc lập"><input type="number" step="0.1" value={cfg.weightIndependent} onChange={(e) => setCfg({ ...cfg, weightIndependent: Number(e.target.value) })} /></Field>
-                  <Field label="Hệ số HD chính"><input type="number" step="0.1" value={cfg.weightPrimary} onChange={(e) => setCfg({ ...cfg, weightPrimary: Number(e.target.value) })} /></Field>
-                  <Field label="Hệ số HD phụ"><input type="number" step="0.1" value={cfg.weightSecondary} onChange={(e) => setCfg({ ...cfg, weightSecondary: Number(e.target.value) })} /></Field>
-                  <Field label="Hệ số Đồng HD"><input type="number" step="0.1" value={cfg.weightCo} onChange={(e) => setCfg({ ...cfg, weightCo: Number(e.target.value) })} /></Field>
+                  <Field label="Quota · Độc lập"><input type="number" step="0.0001" value={cfg.weightIndependent} onChange={(e) => setCfg({ ...cfg, weightIndependent: Number(e.target.value) })} /></Field>
+                  <Field label="Quota · HD chính (2/3)"><input type="number" step="0.0001" value={cfg.weightPrimary} onChange={(e) => setCfg({ ...cfg, weightPrimary: Number(e.target.value) })} /></Field>
+                  <Field label="Quota · HD phụ (1/3)"><input type="number" step="0.0001" value={cfg.weightSecondary} onChange={(e) => setCfg({ ...cfg, weightSecondary: Number(e.target.value) })} /></Field>
+                  <Field label="Quota · Đồng HD"><input type="number" step="0.0001" value={cfg.weightCo} onChange={(e) => setCfg({ ...cfg, weightCo: Number(e.target.value) })} /></Field>
+                  <Field label="Giờ chuẩn · Độc lập"><input type="number" step="0.05" value={cfg.hoursWeightIndependent ?? 1} onChange={(e) => setCfg({ ...cfg, hoursWeightIndependent: Number(e.target.value) })} /></Field>
+                  <Field label="Giờ chuẩn · HD chính"><input type="number" step="0.05" value={cfg.hoursWeightPrimary ?? 0.5} onChange={(e) => setCfg({ ...cfg, hoursWeightPrimary: Number(e.target.value) })} /></Field>
+                  <Field label="Giờ chuẩn · HD phụ"><input type="number" step="0.05" value={cfg.hoursWeightSecondary ?? 0.3} onChange={(e) => setCfg({ ...cfg, hoursWeightSecondary: Number(e.target.value) })} /></Field>
+                  <Field label="Giờ chuẩn · Đồng HD"><input type="number" step="0.05" value={cfg.hoursWeightCo ?? 0.5} onChange={(e) => setCfg({ ...cfg, hoursWeightCo: Number(e.target.value) })} /></Field>
+                </div>
+                <div className="pt-2 flex flex-wrap items-center gap-3 text-xs text-slate-700">
+                  <span className="text-slate-500 font-medium">Trạng thái tính Quota:</span>
+                  {(['studying', 'extended', 'ready_defense', 'defended', 'deferred'] as StudyStatus[]).map((st) => {
+                    const checked = (cfg.quotaCountedStatuses || []).includes(st);
+                    return (
+                      <label key={st} className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? Array.from(new Set([...(cfg.quotaCountedStatuses || []), st]))
+                              : (cfg.quotaCountedStatuses || []).filter((x) => x !== st);
+                            setCfg({ ...cfg, quotaCountedStatuses: next });
+                          }}
+                        />
+                        {STUDY_STATUS_LABELS[st]}
+                      </label>
+                    );
+                  })}
                 </div>
               </div>
 

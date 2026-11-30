@@ -639,14 +639,19 @@ export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: Ap
               {phd.publicationEvaluation?.status === 'met' ? 'Đạt' : 'Chưa đạt'}
             </Tag>
           </div>
-          {isStaff && phd.ir_due_date && (
+          {isStaff && (phd.ir_exempt ? (
+            <div className="inline-flex items-center gap-1.5 tabular text-amber-900">
+              <Lock size={11} className="text-amber-700" />
+              <Tag tone="info">Đặc cách PBĐL</Tag>
+            </div>
+          ) : phd.ir_due_date ? (
             <div className="inline-flex items-center gap-1.5 tabular text-amber-900">
               <Lock size={11} className="text-amber-700" />
               <span>PBĐL</span>
               <span className="mono font-medium">{formatDateVN(phd.ir_due_date)}</span>
               <Tag tone={deadlineTone(phd.deadlines?.irDue?.level)}>{phd.deadlines?.irDue?.label}</Tag>
             </div>
-          )}
+          ) : null)}
         </div>
       </div>
 
@@ -663,8 +668,23 @@ export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: Ap
               <Field label="Họ và tên" required>
                 <input disabled={!isStaff} value={form.full_name || ''} onChange={(e) => patchForm({ full_name: e.target.value })} />
               </Field>
+              {(isStaff || isOwnerPhd) && (
+                <Field label="CCCD / Hộ chiếu">
+                  <input disabled={!isStaff} value={form.cccd_passport || ''} onChange={(e) => patchForm({ cccd_passport: e.target.value })} />
+                </Field>
+              )}
+              <Field label="Giới tính">
+                <select disabled={!isStaff} value={form.gender || ''} onChange={(e) => patchForm({ gender: e.target.value })}>
+                  <option value="">--</option>
+                  <option value="Nam">Nam</option>
+                  <option value="Nữ">Nữ</option>
+                </select>
+              </Field>
               <Field label="Ngày sinh">
                 <input type="date" disabled={!isStaff} value={form.dob || ''} onChange={(e) => patchForm({ dob: e.target.value })} />
+              </Field>
+              <Field label="Nơi sinh">
+                <input disabled={!isStaff} value={form.birth_place || ''} onChange={(e) => patchForm({ birth_place: e.target.value })} />
               </Field>
               <Field label="Email">
                 <input disabled={!isStaff} value={form.email || ''} onChange={(e) => patchForm({ email: e.target.value })} />
@@ -687,10 +707,13 @@ export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: Ap
                   {catalogs.majors.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.code})</option>)}
                 </select>
               </Field>
-              <Field label="Tình trạng học">
+              <Field label="Tình trạng học (Chuẩn)">
                 <select disabled={!isStaff} value={form.study_status || 'studying'} onChange={(e) => patchForm({ study_status: e.target.value })}>
                   {Object.entries(STUDY_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </select>
+              </Field>
+              <Field label="Chi tiết tình trạng học (UTS / Tiến độ HP / Chưa nhận bằng...)" className="sm:col-span-3">
+                <textarea rows={2} disabled={!isStaff} value={form.study_status_detail || ''} onChange={(e) => patchForm({ study_status_detail: e.target.value })} />
               </Field>
             </div>
           </SectionBlock>
@@ -760,8 +783,14 @@ export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: Ap
               <Field label="Thời hạn phải xét lại CĐR NN">
                 <input type="date" disabled={!isStaff} value={form.output_fl_review_deadline || ''} onChange={(e) => patchForm({ output_fl_review_deadline: e.target.value })} />
               </Field>
-              <Field label="Tổng số tín chỉ tích lũy">
+              <Field label="Tổng số TCTL toàn CTĐT">
                 <input type="number" step="0.5" disabled={!isStaff} value={form.accumulated_credits ?? 0} onChange={(e) => patchForm({ accumulated_credits: Number(e.target.value) })} />
+              </Field>
+              <Field label="Thông tin các HP đã tích lũy" className="sm:col-span-2">
+                <input disabled={!isStaff} value={form.accumulated_courses_summary || ''} onChange={(e) => patchForm({ accumulated_courses_summary: e.target.value })} />
+              </Field>
+              <Field label="Tóm tắt Chuyên đề TS, TLTQ">
+                <input disabled={!isStaff} value={form.doctoral_seminars_summary || ''} onChange={(e) => patchForm({ doctoral_seminars_summary: e.target.value })} />
               </Field>
             </div>
           </SectionBlock>
@@ -1159,6 +1188,17 @@ export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: Ap
                 </tbody>
               </table>
             </div>
+            {(form.publications_raw_note || isStaff) && (
+              <Field label="Ghi chú kết quả công bố (nhập từ sổ tổng Excel)">
+                <textarea
+                  rows={2}
+                  disabled={!isStaff}
+                  value={form.publications_raw_note || ''}
+                  onChange={(e) => patchForm({ publications_raw_note: e.target.value })}
+                  placeholder="Danh mục trích dẫn công bố gốc nếu chưa tách bài riêng..."
+                />
+              </Field>
+            )}
           </SectionBlock>
 
           <SectionBlock title="Báo cáo tiến độ theo kỳ" description="Cập nhật phần trăm hoàn thành luận án định kỳ và nhận xét duyệt từ CBHD.">
@@ -1381,6 +1421,9 @@ export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: Ap
               <Field label="Ngày nộp lại theo quyết nghị HĐ">
                 <input type="date" disabled={!isStaff} value={form.post_defense_resubmit_date || ''} onChange={(e) => patchForm({ post_defense_resubmit_date: e.target.value })} />
               </Field>
+              <Field label="Ngày nộp lưu chiểu thư viện">
+                <input type="date" disabled={!isStaff} value={form.library_deposit_date || ''} onChange={(e) => patchForm({ library_deposit_date: e.target.value })} />
+              </Field>
               <Field label="Ngày nộp hồ sơ cuối cùng">
                 <input type="date" disabled={!isStaff} value={form.final_dossier_submit_date || ''} onChange={(e) => patchForm({ final_dossier_submit_date: e.target.value })} />
               </Field>
@@ -1466,7 +1509,25 @@ export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: Ap
               ))}
             </div>
           )}
-          <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          <div className="p-5 space-y-4">
+            <div className="p-3 rounded-md border border-slate-200 bg-slate-50/70 grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-900 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.ir_exempt)}
+                  onChange={(e) => patchForm({ ir_exempt: e.target.checked ? 1 : 0 })}
+                />
+                Đặc cách bỏ qua quy trình PBĐL
+              </label>
+              <Field label="Công văn / QĐ đặc cách PBĐL" className="sm:col-span-2">
+                <input
+                  value={form.ir_exempt_decision_no || ''}
+                  onChange={(e) => patchForm({ ir_exempt_decision_no: e.target.value })}
+                  placeholder="VD: CV số 4145/ĐHQGHN-ĐT ngày 06/09/2024"
+                />
+              </Field>
+            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <Field label="Chọn PBĐL 1 (từ kho Cán bộ)">
               <select
                 value={form.ir1_scientist_id}
@@ -1541,6 +1602,7 @@ export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: Ap
               <input value={form.ir_notes || ''} onChange={(e) => patchForm({ ir_notes: e.target.value })} />
             </Field>
           </div>
+          </div>
         </Panel>
       )}
 
@@ -1566,6 +1628,12 @@ export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: Ap
               </Field>
               <Field label="Ngày nhận bằng (NCS nhận bằng)">
                 <input type="date" disabled={!isStaff} value={form.diploma_received_date || ''} onChange={(e) => patchForm({ diploma_received_date: e.target.value })} />
+              </Field>
+              <Field label="Tiến trình trình ký cấp bằng" className="sm:col-span-3">
+                <textarea rows={2} disabled={!isStaff} value={form.diploma_process_notes || ''} onChange={(e) => patchForm({ diploma_process_notes: e.target.value })} placeholder="VD: Ngày đề nghị công nhận, ngày trình ký QĐ..." />
+              </Field>
+              <Field label="Quy trình ký Phụ lục văn bằng" className="sm:col-span-3">
+                <textarea rows={2} disabled={!isStaff} value={form.diploma_appendix_status || ''} onChange={(e) => patchForm({ diploma_appendix_status: e.target.value })} placeholder="VD: Ngày xin cấp phôi, ngày ký bảng điểm & phụ lục..." />
               </Field>
             </div>
             <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 pt-1 cursor-pointer">

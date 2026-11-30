@@ -29,7 +29,8 @@ export type StudyStatus =
   | 'ready_defense'
   | 'defended'
   | 'graduated'
-  | 'withdrawn';
+  | 'withdrawn'
+  | 'transferred';
 
 export type PublicationType =
   | 'wos_q1'
@@ -68,6 +69,10 @@ export interface Regulation3638Config {
   weightPrimary: number;
   weightSecondary: number;
   weightCo: number;
+  hoursWeightIndependent: number;
+  hoursWeightPrimary: number;
+  hoursWeightSecondary: number;
+  hoursWeightCo: number;
   standardHoursPerUnit: number;
   quotaCountedStatuses: StudyStatus[];
   deadlineWarnDays: number;
@@ -364,6 +369,7 @@ export interface SupervisorQuotaEvaluation {
   activeStudentCount: number;
   countsByRole: Record<SupervisionRole, number>;
   equivalentLoad: number;
+  hoursLoad: number;
   standardHours: number;
   utilizationRatio: number;
   status: 'ok' | 'near_limit' | 'over_limit';

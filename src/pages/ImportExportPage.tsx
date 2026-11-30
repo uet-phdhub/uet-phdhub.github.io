@@ -15,7 +15,7 @@ export function ImportExportPage({ user: _user }: { user: AuthUser }) {
   const [tab, setTab] = useState<PageTab>('payments');
 
   // Excel import state
-  const [mode, setMode] = useState<'phd_students' | 'scientists'>('phd_students');
+  const [mode, setMode] = useState<'workbook' | 'phd_students' | 'scientists'>('workbook');
   const [preview, setPreview] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [committing, setCommitting] = useState(false);
@@ -122,9 +122,11 @@ export function ImportExportPage({ user: _user }: { user: AuthUser }) {
     setPreview(null);
     try {
       const endpoint =
-        mode === 'phd_students'
-          ? '/api/excel/import/phd-students/preview'
-          : '/api/excel/import/scientists/preview';
+        mode === 'workbook'
+          ? '/api/excel/import/workbook/preview'
+          : mode === 'phd_students'
+            ? '/api/excel/import/phd-students/preview'
+            : '/api/excel/import/scientists/preview';
       const data = await apiFetch(endpoint, {
         method: 'POST',
         headers: {
@@ -148,11 +150,19 @@ export function ImportExportPage({ user: _user }: { user: AuthUser }) {
     setCommitting(true);
     try {
       const endpoint =
-        mode === 'phd_students'
-          ? `/api/excel/import/phd-students/${preview.previewId}/commit`
-          : `/api/excel/import/scientists/${preview.previewId}/commit`;
+        mode === 'workbook'
+          ? `/api/excel/import/workbook/${preview.previewId}/commit`
+          : mode === 'phd_students'
+            ? `/api/excel/import/phd-students/${preview.previewId}/commit`
+            : `/api/excel/import/scientists/${preview.previewId}/commit`;
       const res = await apiFetch(endpoint, { method: 'POST' });
-      toast.success(`Đã nhập: +${res.created ?? 0} mới, ${res.updated ?? 0} cập nhật.`);
+      if (mode === 'workbook') {
+        toast.success(
+          `Đã nhập Workbook: NCS +${res.phdCreated ?? 0}/~${res.phdUpdated ?? 0}, Cán bộ +${res.sciCreated ?? 0}/~${res.sciUpdated ?? 0}, CBHD +${res.supervisionsLinked ?? 0}, HĐ +${res.committeesLinked ?? 0}.`
+        );
+      } else {
+        toast.success(`Đã nhập: +${res.created ?? 0} mới, ${res.updated ?? 0} cập nhật.`);
+      }
       setPreview(null);
     } catch (err: any) {
       toast.error(err.message);
@@ -394,10 +404,12 @@ export function ImportExportPage({ user: _user }: { user: AuthUser }) {
             </div>
             <div className="divide-y divide-slate-100">
               {[
-                { title: 'Danh sách Nghiên cứu sinh (Chuẩn)', path: '/api/excel/export/phd-students', filename: 'UET_DanhSach_NCS.xlsx', confidential: false },
-                { title: 'Danh sách Nghiên cứu sinh kèm PBĐL (Mật)', path: '/api/excel/export/phd-students?includeConfidential=true', filename: 'UET_DanhSach_NCS_Mat_PBDL.xlsx', confidential: true },
-                { title: 'Tổng hợp Quota & Giờ hướng dẫn CBHD', path: '/api/excel/export/supervisor-quota', filename: 'UET_Quota_GioHuongDan_CBHD.xlsx', confidential: false },
-                { title: 'Bảng kê Cán bộ & Thanh toán thù lao (CCCD, MST, STK)', path: '/api/excel/export/scientists?listType=all', filename: 'UET_CanBo_ThanhToan.xlsx', confidential: false },
+                { title: 'Sổ tổng theo dõi NCS (Tương thích "DL gốc đang dùng" — Ẩn mật)', path: '/api/excel/export/phd-students', filename: 'UET_DL_Goc_NCS.xlsx', confidential: false },
+                { title: 'Sổ tổng theo dõi NCS kèm CCCD & PBĐL (Mật CTSV)', path: '/api/excel/export/phd-students?includeConfidential=true', filename: 'UET_DL_Goc_NCS_Mat_PBDL.xlsx', confidential: true },
+                { title: 'Báo cáo Quy mô đào tạo theo Khoa / Ngành / Khóa ("TK quy mo")', path: '/api/excel/export/training-scale', filename: 'UET_TK_QuyMo_NCS.xlsx', confidential: false },
+                { title: 'Thống kê Số lượng HD LATS theo Khoa & CBHD ("TK số lượng HD LATS")', path: '/api/excel/export/supervisor-load', filename: 'UET_TK_SoLuong_HD_LATS.xlsx', confidential: false },
+                { title: 'Tổng hợp Quota & Giờ chuẩn hướng dẫn CBHD (Quy chế 3638)', path: '/api/excel/export/supervisor-quota', filename: 'UET_Quota_GioHuongDan_CBHD.xlsx', confidential: false },
+                { title: 'Bảng kê Cán bộ, Google Scholar & Thanh toán (CCCD, MST, STK)', path: '/api/excel/export/scientists?listType=all', filename: 'UET_CanBo_ThanhToan.xlsx', confidential: false },
               ].map((item) => (
                 <div key={item.filename} className="px-5 py-3 flex items-center justify-between gap-3">
                   <div className="text-[13px] font-medium text-slate-800 flex items-center gap-2 min-w-0">
@@ -426,8 +438,9 @@ export function ImportExportPage({ user: _user }: { user: AuthUser }) {
                   setPreview(null);
                 }}
                 items={[
-                  { value: 'phd_students', label: 'Import NCS' },
-                  { value: 'scientists', label: 'Import Cán bộ' },
+                  { value: 'workbook', label: 'Import Workbook Tổng (5 sheet)' },
+                  { value: 'phd_students', label: 'Import NCS (file lẻ)' },
+                  { value: 'scientists', label: 'Import Cán bộ (file lẻ)' },
                 ]}
               />
               <Button
@@ -436,8 +449,8 @@ export function ImportExportPage({ user: _user }: { user: AuthUser }) {
                 leadingIcon={<Download size={13} />}
                 onClick={() =>
                   runDownload(
-                    mode === 'phd_students' ? '/api/excel/templates/phd-students' : '/api/excel/templates/scientists',
-                    mode === 'phd_students' ? 'UET_Mau_Import_NCS.xlsx' : 'UET_Mau_Import_CanBo.xlsx'
+                    mode === 'scientists' ? '/api/excel/templates/scientists' : '/api/excel/templates/phd-students',
+                    mode === 'scientists' ? 'UET_Mau_Import_CanBo.xlsx' : 'UET_Mau_Import_NCS.xlsx'
                   )
                 }
               >
@@ -449,7 +462,11 @@ export function ImportExportPage({ user: _user }: { user: AuthUser }) {
               <label className="block p-7 rounded-lg border border-dashed border-slate-300 bg-slate-50/50 hover:bg-slate-50 text-center cursor-pointer transition-colors">
                 <Upload size={18} className="mx-auto text-slate-400 mb-2" />
                 <div className="text-xs font-medium text-slate-700">
-                  {loading ? 'Đang đối soát dữ liệu...' : 'Chọn tệp .xlsx để xem trước trước khi nhập'}
+                  {loading
+                    ? 'Đang đối soát và làm sạch dữ liệu...'
+                    : mode === 'workbook'
+                      ? 'Chọn tệp Workbook tổng (.xlsx) để tự động nhận diện 5 sheet (DL gốc, CBHD, DS PBDL, Hội đồng, Seminar)'
+                      : 'Chọn tệp .xlsx để xem trước trước khi nhập'}
                 </div>
                 <input type="file" accept=".xlsx,.xls" disabled={loading} onChange={handleFileSelect} className="sr-only" />
               </label>
@@ -462,6 +479,10 @@ export function ImportExportPage({ user: _user }: { user: AuthUser }) {
                       <StatusDot tone="success">Mới: {preview.summary.create}</StatusDot>
                       <StatusDot tone="info">Cập nhật: {preview.summary.update}</StatusDot>
                       <StatusDot tone="error">Lỗi: {preview.summary.error}</StatusDot>
+                      {preview.summary.skipped > 0 && <Tag tone="neutral">Bỏ qua ví dụ/rác: {preview.summary.skipped}</Tag>}
+                      {preview.summary.scientistsTotal > 0 && <Tag tone="info">Cán bộ: {preview.summary.scientistsTotal}</Tag>}
+                      {preview.summary.supervisionsTotal > 0 && <Tag tone="info">CBHD: {preview.summary.supervisionsTotal}</Tag>}
+                      {preview.summary.committeesTotal > 0 && <Tag tone="info">HĐ/Seminar: {preview.summary.committeesTotal}</Tag>}
                     </div>
                     <Button
                       size="sm"
@@ -469,9 +490,29 @@ export function ImportExportPage({ user: _user }: { user: AuthUser }) {
                       disabled={committing || preview.summary.create + preview.summary.update === 0}
                       onClick={handleCommit}
                     >
-                      {committing ? 'Đang nhập...' : `Xác nhận (${preview.summary.create + preview.summary.update})`}
+                      {committing ? 'Đang nhập...' : `Xác nhận nhập (${preview.summary.create + preview.summary.update})`}
                     </Button>
                   </div>
+
+                  {preview.summary.detectedSheets?.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+                      <span className="text-slate-400">Sheet nhận diện:</span>
+                      {preview.summary.detectedSheets.map((s: any) => (
+                        <Tag key={s.key} tone="neutral">{s.name} ({s.count})</Tag>
+                      ))}
+                    </div>
+                  )}
+
+                  {preview.summary.globalWarnings?.length > 0 && (
+                    <div className="px-3.5 py-2 rounded-md border border-amber-200 bg-amber-50/60 text-xs text-amber-900 space-y-1">
+                      {preview.summary.globalWarnings.map((w: string, i: number) => (
+                        <div key={i} className="flex items-center gap-1.5">
+                          <AlertTriangle size={12} className="shrink-0 text-amber-700" />
+                          <span>{w}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   <div className="border border-slate-200 rounded-md overflow-x-auto max-h-[380px]">
                     <table className="uet-table">
@@ -479,9 +520,9 @@ export function ImportExportPage({ user: _user }: { user: AuthUser }) {
                         <tr>
                           <th className="px-3 py-2">Dòng</th>
                           <th className="px-3 py-2">Thao tác</th>
-                          <th className="px-3 py-2">{mode === 'phd_students' ? 'Mã & Họ tên' : 'Họ tên'}</th>
-                          <th className="px-3 py-2">Email / Đơn vị</th>
-                          <th className="px-3 py-2">Kết quả</th>
+                          <th className="px-3 py-2">{mode === 'scientists' ? 'Họ tên' : 'Mã & Họ tên'}</th>
+                          <th className="px-3 py-2">{mode === 'scientists' ? 'Email / Đơn vị' : 'Khóa / Ngành / CBHD'}</th>
+                          <th className="px-3 py-2">Kết quả / Chuẩn hóa</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -494,14 +535,24 @@ export function ImportExportPage({ user: _user }: { user: AuthUser }) {
                               </Tag>
                             </td>
                             <td className="px-3 py-2 font-medium text-slate-900">
-                              {mode === 'phd_students'
-                                ? `${r.data.phd_code || '—'} · ${r.data.full_name || '—'}`
-                                : `${r.data.title_display || ''} ${r.data.full_name || '—'}`}
+                              {mode === 'scientists'
+                                ? `${r.data.title_display || ''} ${r.data.full_name || '—'}`
+                                : `${r.data.phd_code || '—'} · ${r.data.full_name || '—'}`}
                             </td>
                             <td className="px-3 py-2 text-xs text-slate-600">
-                              {r.data.email || '—'} · {r.data.work_unit || r.data.faculty_name || '—'}
+                              {mode === 'scientists'
+                                ? `${r.data.email || '—'} · ${r.data.work_unit || '—'}`
+                                : `${r.data.cohort || '—'} · ${r.data.major_name || '—'}${r.supervisorsPreview?.length ? ` · ${r.supervisorsPreview.join('; ')}` : ''}`}
                             </td>
-                            <td className="px-3 py-2 text-xs text-rose-700">{(r.errors || []).join('; ') || 'Hợp lệ'}</td>
+                            <td className="px-3 py-2 text-xs">
+                              {r.errors?.length ? (
+                                <span className="text-rose-700 font-medium">{r.errors.join('; ')}</span>
+                              ) : r.warnings?.length ? (
+                                <span className="text-amber-800">{r.warnings.join('; ')}</span>
+                              ) : (
+                                <span className="text-emerald-700">Hợp lệ</span>
+                              )}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
