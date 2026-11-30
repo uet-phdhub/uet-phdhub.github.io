@@ -59,11 +59,9 @@ body {
 }
 
 /* Clean Administrative Inputs — Uniform 36px control height matching Button md & FilterPopover */
-:is(.workspace-content, .uet-modal, .uet-drawer, .uet-popover, .uet-login-card) :is(
-  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([cmdk-input]),
+:is(.workspace-content, .uet-modal, .uet-drawer, .uet-popover, .uet-login-card) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([cmdk-input]),
   select,
-  textarea
-) {
+  textarea) {
   width: 100%;
   border: 1px solid var(--uet-border-strong);
   border-radius: 6px;
@@ -75,10 +73,8 @@ body {
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
-:is(.workspace-content, .uet-modal, .uet-drawer, .uet-popover, .uet-login-card) :is(
-  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([cmdk-input]),
-  select
-) {
+:is(.workspace-content, .uet-modal, .uet-drawer, .uet-popover, .uet-login-card) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([cmdk-input]),
+  select) {
   height: 36px;
 }
 
@@ -155,9 +151,12 @@ body {
 
 /* Subtle Loading Skeleton (zero flashy shimmer) */
 @keyframes uet-skeleton-pulse {
-  0%, 100% {
+
+  0%,
+  100% {
     opacity: 1;
   }
+
   50% {
     opacity: 0.55;
   }
@@ -174,6 +173,7 @@ body {
   from {
     opacity: 0;
   }
+
   to {
     opacity: 1;
   }
@@ -183,6 +183,7 @@ body {
   from {
     transform: translateX(100%);
   }
+
   to {
     transform: translateX(0);
   }
@@ -192,6 +193,7 @@ body {
   from {
     transform: translateX(-100%);
   }
+
   to {
     transform: translateX(0);
   }
@@ -202,6 +204,7 @@ body {
     opacity: 0;
     transform: translate(-50%, -48%) scale(0.98);
   }
+
   to {
     opacity: 1;
     transform: translate(-50%, -50%) scale(1);
@@ -312,6 +315,7 @@ body {
   max-height: 360px;
   overflow-y: auto;
 }
+
 [cmdk-group-heading] {
   padding: 0.5rem 0.75rem 0.25rem;
   font-size: 0.72rem;

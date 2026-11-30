@@ -40,8 +40,10 @@ const loadPhdDetail = () => import('./pages/PhdDetailPage').then((m) => ({ defau
 const loadPhdPortal = () => import('./pages/PhdPortalPage').then((m) => ({ default: m.PhdPortalPage }));
 const loadProfile = () => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage }));
 const loadScientists = () => import('./pages/ScientistsPage').then((m) => ({ default: m.ScientistsPage }));
+const loadProgressCycles = () => import('./pages/ProgressCyclesPage').then((m) => ({ default: m.ProgressCyclesPage }));
 const loadRequests = () => import('./pages/RequestsPage').then((m) => ({ default: m.RequestsPage }));
-const loadImportExport = () => import('./pages/ImportExportPage').then((m) => ({ default: m.ImportExportPage }));
+const loadPayments = () => import('./pages/PaymentsPage').then((m) => ({ default: m.PaymentsPage }));
+const loadReportsExcel = () => import('./pages/ReportsExcelPage').then((m) => ({ default: m.ReportsExcelPage }));
 const loadNotifications = () => import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage }));
 const loadSettings = () => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }));
 const loadSupervisorPortal = () => import('./pages/SupervisorPortalPage').then((m) => ({ default: m.SupervisorPortalPage }));
@@ -52,8 +54,10 @@ const PhdDetailPage = lazy(loadPhdDetail);
 const PhdPortalPage = lazy(loadPhdPortal);
 const ProfilePage = lazy(loadProfile);
 const ScientistsPage = lazy(loadScientists);
+const ProgressCyclesPage = lazy(loadProgressCycles);
 const RequestsPage = lazy(loadRequests);
-const ImportExportPage = lazy(loadImportExport);
+const PaymentsPage = lazy(loadPayments);
+const ReportsExcelPage = lazy(loadReportsExcel);
 const NotificationsPage = lazy(loadNotifications);
 const SettingsPage = lazy(loadSettings);
 const SupervisorPortalPage = lazy(loadSupervisorPortal);
@@ -69,8 +73,10 @@ function prefetchRoute(to: string) {
   else if (base === '/me') loadPhdPortal();
   else if (base === '/profile') loadProfile();
   else if (base === '/scientists') loadScientists();
+  else if (base === '/progress') loadProgressCycles();
   else if (base === '/requests') loadRequests();
-  else if (base === '/import') loadImportExport();
+  else if (base === '/payments') loadPayments();
+  else if (base === '/reports' || base === '/import') loadReportsExcel();
   else if (base === '/notifications') loadNotifications();
   else if (base === '/settings') loadSettings();
   else if (base === '/supervisor') loadSupervisorPortal();
@@ -136,7 +142,7 @@ function TopNavLink({ to, label, active, badge }: { to: string; label: string; a
       onMouseEnter={() => prefetchRoute(to)}
       onFocus={() => prefetchRoute(to)}
       className={cn(
-        'h-10 inline-flex items-center gap-1.5 px-3 first:pl-0 text-[13px] border-b-2 transition-colors whitespace-nowrap',
+        'h-10 inline-flex items-center gap-1.5 px-2.5 lg:px-3 first:pl-0 text-[13px] border-b-2 transition-colors whitespace-nowrap',
         active
           ? 'border-[#034ea1] text-[#034ea1] font-semibold'
           : 'border-transparent text-slate-600 font-medium hover:text-slate-900'
@@ -210,9 +216,11 @@ function AuthenticatedShell({
       ? [
           { to: '/', label: 'Tổng quan', active: location.pathname === '/' },
           { to: '/ncs', label: 'Nghiên cứu sinh', active: location.pathname.startsWith('/ncs') },
-          { to: '/scientists', label: 'Cán bộ & Hội đồng', active: location.pathname.startsWith('/scientists') },
+          { to: '/scientists', label: 'Nhà khoa học', active: location.pathname.startsWith('/scientists') },
+          { to: '/progress', label: 'Tiến độ', active: location.pathname.startsWith('/progress') },
           { to: '/requests', label: 'Phê duyệt', active: location.pathname.startsWith('/requests'), badge: pendingRequests },
-          { to: '/import', label: 'Thù lao & Excel', active: location.pathname.startsWith('/import') },
+          { to: '/payments', label: 'Thù lao', active: location.pathname.startsWith('/payments') },
+          { to: '/reports', label: 'Báo cáo & Excel', active: location.pathname.startsWith('/reports') },
           { to: '/notifications', label: 'Thông báo', active: location.pathname.startsWith('/notifications') },
           { to: '/settings', label: 'Quản trị', active: location.pathname.startsWith('/settings') },
         ]
@@ -506,8 +514,11 @@ function AuthenticatedShell({
               <Route path="/ncs" element={<PhdListPage user={user} catalogs={catalogs} />} />
               <Route path="/ncs/:id" element={<PhdDetailPage user={user} catalogs={catalogs} />} />
               <Route path="/scientists" element={isStaff ? <ScientistsPage user={user} catalogs={catalogs} /> : <Navigate to={defaultRoute} replace />} />
+              <Route path="/progress" element={isStaff ? <ProgressCyclesPage user={user} /> : <Navigate to={defaultRoute} replace />} />
               <Route path="/requests" element={<RequestsPage user={user} onChanged={onRefreshUnread} />} />
-              <Route path="/import" element={isStaff ? <ImportExportPage user={user} /> : <Navigate to={defaultRoute} replace />} />
+              <Route path="/payments" element={isStaff ? <PaymentsPage user={user} /> : <Navigate to={defaultRoute} replace />} />
+              <Route path="/reports" element={isStaff ? <ReportsExcelPage user={user} /> : <Navigate to={defaultRoute} replace />} />
+              <Route path="/import" element={<Navigate to="/reports?tab=import" replace />} />
               <Route path="/notifications" element={<NotificationsPage user={user} onUnreadChanged={onRefreshUnread} />} />
               <Route path="/settings" element={isStaff ? <SettingsPage catalogs={catalogs} onRefreshCatalogs={onRefreshCatalogs} /> : <Navigate to={defaultRoute} replace />} />
               <Route path="/supervisor" element={user.scientist_id ? <SupervisorPortalPage user={user} catalogs={catalogs} /> : <Navigate to={defaultRoute} replace />} />

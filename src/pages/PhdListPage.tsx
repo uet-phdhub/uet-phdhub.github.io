@@ -449,7 +449,7 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
                     </DropdownMenu.Item>
                     <DropdownMenu.Separator className="my-1 h-px bg-slate-100" />
                     <DropdownMenu.Item
-                      onSelect={() => navigate('/import')}
+                      onSelect={() => navigate('/reports?tab=import')}
                       className="flex items-center gap-2 px-2.5 py-2 rounded hover:bg-slate-100 text-[#034ea1] font-medium cursor-pointer outline-none"
                     >
                       <Upload size={13} />

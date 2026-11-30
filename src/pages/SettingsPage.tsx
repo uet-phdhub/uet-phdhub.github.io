@@ -1,14 +1,17 @@
 import { Database, Download, LogOut, Plus, RefreshCw, Save, Send, ShieldAlert, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { DEFAULT_REGULATION_3638_CONFIG, PUBLICATION_TYPE_LABELS, STUDY_STATUS_LABELS } from '../../shared/regulation3638';
-import type { EmailTemplateItem, FeeRateItem, PublicationType, Regulation3638Config, StudyStatus, SystemBannerConfig } from '../../shared/types';
+import type { EmailTemplateItem, PublicationType, Regulation3638Config, StudyStatus, SystemBannerConfig } from '../../shared/types';
 import type { AppCatalogs } from '../App';
 import { apiFetch, downloadBlob } from '../shared/api';
 import { formatDateTimeVN, formatDateVN } from '../shared/format';
 import { Button, Drawer, Field, PageTop, Panel, SegmentedControl, StatusDot, Tag, UnderlineTabs } from '../shared/ui';
 
-type SettingsTab = 'regulation' | 'catalogs' | 'fees' | 'users' | 'templates' | 'system';
+type SettingsTab = 'regulation' | 'catalogs' | 'users' | 'templates' | 'system';
+
+const VALID_SETTINGS_TABS: readonly SettingsTab[] = ['regulation', 'catalogs', 'users', 'templates', 'system'];
 
 export function SettingsPage({
   catalogs,
@@ -17,7 +20,27 @@ export function SettingsPage({
   catalogs: AppCatalogs;
   onRefreshCatalogs: () => Promise<void>;
 }) {
-  const [tab, setTab] = useState<SettingsTab>('regulation');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const urlTab = searchParams.get('tab');
+  const [tab, setTab] = useState<SettingsTab>(() =>
+    urlTab && VALID_SETTINGS_TABS.includes(urlTab as SettingsTab) ? (urlTab as SettingsTab) : 'regulation'
+  );
+
+  useEffect(() => {
+    if (urlTab === 'fees') {
+      navigate('/payments?tab=rates', { replace: true });
+      return;
+    }
+    if (urlTab && VALID_SETTINGS_TABS.includes(urlTab as SettingsTab)) {
+      setTab(urlTab as SettingsTab);
+    }
+  }, [urlTab, navigate]);
+
+  const handleTabChange = (next: SettingsTab) => {
+    setTab(next);
+    setSearchParams(next === 'regulation' ? {} : { tab: next }, { replace: true });
+  };
   const [cfg, setCfg] = useState<Regulation3638Config>(catalogs.regulationConfig || DEFAULT_REGULATION_3638_CONFIG);
   const [saving, setSaving] = useState(false);
   const [impact, setImpact] = useState<any | null>(null);
@@ -31,11 +54,6 @@ export function SettingsPage({
   // Catalogs
   const [newFac, setNewFac] = useState({ code: '', name: '', short_name: '' });
   const [newMajor, setNewMajor] = useState({ code: '', name: '', faculty_id: '' });
-
-  // Fee Rates
-  const [feeRates, setFeeRates] = useState<FeeRateItem[]>([]);
-  const [pitRatePct, setPitRatePct] = useState('10');
-  const [pitThreshold, setPitThreshold] = useState('2000000');
 
   // Users & Auth Events
   const [users, setUsers] = useState<any[]>([]);
@@ -95,17 +113,6 @@ export function SettingsPage({
     if (tab === 'regulation') {
       apiFetch<{ items: any[] }>('/api/settings/regulation-versions').then((d) => setVersions(d.items || [])).catch(() => {});
       apiFetch<{ items: any[] }>('/api/settings/cohorts').then((d) => setCohorts(d.items || [])).catch(() => {});
-    } else if (tab === 'fees') {
-      apiFetch<{ items: FeeRateItem[] }>('/api/settings/fee-rates')
-        .then((d) => {
-          const list = d.items || [];
-          setFeeRates(list);
-          if (list[0]) {
-            setPitRatePct(String(Math.round(Number(list[0].pit_tax_rate ?? 0.1) * 100)));
-            setPitThreshold(String(Number(list[0].pit_threshold ?? 2000000)));
-          }
-        })
-        .catch(() => {});
     } else if (tab === 'users') {
       apiFetch<{ items: any[] }>('/api/settings/users').then((d) => setUsers(d.items || [])).catch(() => {});
       apiFetch<{ items: any[] }>('/api/scientists?listType=all').then((d) => setScientists(d.items || [])).catch(() => {});
@@ -182,26 +189,6 @@ export function SettingsPage({
     }
   };
 
-  const handleSaveFeeRates = async () => {
-    setSaving(true);
-    try {
-      const res = await apiFetch<{ items: FeeRateItem[] }>('/api/settings/fee-rates', {
-        method: 'PUT',
-        body: JSON.stringify({
-          items: feeRates,
-          pit_tax_rate: (Number(pitRatePct) || 0) / 100,
-          pit_threshold: Number(pitThreshold) || 2000000,
-        }),
-      });
-      setFeeRates(res.items || []);
-      toast.success('Đã lưu bảng đơn giá thù lao.');
-    } catch (err: any) {
-      toast.error(err.message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const handleAddFaculty = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -274,21 +261,16 @@ export function SettingsPage({
                 {saving ? 'Đang lưu...' : 'Lưu cấu hình'}
               </Button>
             </>
-          ) : tab === 'fees' ? (
-            <Button variant="primary" leadingIcon={<Save size={14} />} disabled={saving} onClick={handleSaveFeeRates}>
-              Lưu bảng giá
-            </Button>
           ) : null
         }
       />
 
       <UnderlineTabs<SettingsTab>
         value={tab}
-        onChange={setTab}
+        onChange={handleTabChange}
         items={[
           { value: 'regulation', label: 'Quy chế & Khóa' },
           { value: 'catalogs', label: 'Khoa & Ngành' },
-          { value: 'fees', label: 'Đơn giá thù lao' },
           { value: 'users', label: 'Tài khoản & Phiên' },
           { value: 'templates', label: 'Mẫu Email' },
           { value: 'system', label: 'Nhật ký & Hệ thống' },
@@ -512,51 +494,7 @@ export function SettingsPage({
         </div>
       )}
 
-      {/* TAB 3: FEE RATES & PIT TAX */}
-      {tab === 'fees' && (
-        <Panel className="overflow-hidden">
-          <div className="p-4 border-b border-slate-200 bg-slate-50/50 flex flex-wrap items-end gap-4">
-            <Field label="Thuế TNCN ngoài Trường (%)" className="w-48">
-              <input type="number" step="0.5" value={pitRatePct} onChange={(e) => setPitRatePct(e.target.value)} />
-            </Field>
-            <Field label="Ngưỡng khấu trừ thuế (VNĐ)" className="w-56">
-              <input type="number" step="100000" value={pitThreshold} onChange={(e) => setPitThreshold(e.target.value)} />
-            </Field>
-          </div>
-          <table className="uet-table">
-            <thead>
-              <tr>
-                <th className="px-5 py-2.5">Nhóm hoạt động</th>
-                <th className="px-3 py-2.5">Vai trò / Mô tả</th>
-                <th className="px-5 py-2.5 text-right">Đơn giá (VNĐ)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {feeRates.map((fr, idx) => (
-                <tr key={fr.id}>
-                  <td className="px-5 py-2.5 mono text-xs text-slate-500">{fr.activity_type}</td>
-                  <td className="px-3 py-2.5 text-xs font-medium text-slate-900">{fr.label}</td>
-                  <td className="px-5 py-2 text-right">
-                    <input
-                      type="number"
-                      step="50000"
-                      className="!w-40 text-right mono ml-auto"
-                      value={fr.unit_amount}
-                      onChange={(e) => {
-                        const next = [...feeRates];
-                        next[idx] = { ...next[idx], unit_amount: Number(e.target.value) };
-                        setFeeRates(next);
-                      }}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Panel>
-      )}
-
-      {/* TAB 4: USERS, EXPIRATION, SESSION REVOKE & AUTH EVENTS */}
+      {/* TAB 3: USERS, EXPIRATION, SESSION REVOKE & AUTH EVENTS */}
       {tab === 'users' && (
         <div className="space-y-5">
           <Panel className="overflow-hidden">

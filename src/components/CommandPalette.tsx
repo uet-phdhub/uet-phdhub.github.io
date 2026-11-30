@@ -1,5 +1,17 @@
 import { Command } from 'cmdk';
-import { Bell, FileSpreadsheet, GraduationCap, LayoutDashboard, Search, Settings, UserCircle, Users } from 'lucide-react';
+import {
+  Bell,
+  Calculator,
+  CalendarClock,
+  CheckCircle2,
+  FileSpreadsheet,
+  GraduationCap,
+  LayoutDashboard,
+  Search,
+  Settings,
+  UserCircle,
+  Users,
+} from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { matchesVietnameseQuery } from '../../shared/text';
@@ -57,13 +69,21 @@ export function CommandPalette({
   }, [open, isStaff]);
 
   const navShortcuts = useMemo(() => {
-    const list: Array<{ to: string; label: string; keywords: string; icon: 'dash' | 'ncs' | 'sci' | 'excel' | 'profile' | 'me' | 'sup' | 'notif' | 'settings' }> = [];
+    const list: Array<{
+      to: string;
+      label: string;
+      keywords: string;
+      icon: 'dash' | 'ncs' | 'sci' | 'progress' | 'req' | 'pay' | 'excel' | 'profile' | 'me' | 'sup' | 'notif' | 'settings';
+    }> = [];
     if (isStaff) {
       list.push(
         { to: '/', label: 'Tổng quan Phòng CTSV', keywords: 'tong quan dashboard', icon: 'dash' },
         { to: '/ncs', label: 'Danh sách Nghiên cứu sinh', keywords: 'nghien cuu sinh ncs phd', icon: 'ncs' },
-        { to: '/scientists', label: 'Danh sách Cán bộ & Hội đồng', keywords: 'can bo hoi dong cbhd nha khoa hoc', icon: 'sci' },
-        { to: '/import', label: 'Thù lao & Import/Export Excel', keywords: 'thu lao excel import export', icon: 'excel' }
+        { to: '/scientists', label: 'Nhà khoa học & Hội đồng', keywords: 'nha khoa hoc can bo hoi dong cbhd pbdl', icon: 'sci' },
+        { to: '/progress', label: 'Đợt báo cáo tiến độ', keywords: 'tien do dot bao cao nhac nop', icon: 'progress' },
+        { to: '/requests', label: 'Phê duyệt yêu cầu điện tử', keywords: 'phe duyet yeu cau gia han bao luu', icon: 'req' },
+        { to: '/payments', label: 'Thù lao, Đơn giá & Thuế TNCN', keywords: 'thu lao thanh toan don gia thue tncn', icon: 'pay' },
+        { to: '/reports', label: 'Báo cáo & Nhập/Xuất Excel', keywords: 'bao cao excel import export', icon: 'excel' }
       );
     }
     list.push({ to: '/profile', label: 'Hồ sơ cá nhân & Bảo mật', keywords: 'ho so ca nhan bao mat phien', icon: 'profile' });
@@ -121,6 +141,9 @@ export function CommandPalette({
     if (kind === 'dash') return <LayoutDashboard size={14} />;
     if (kind === 'ncs' || kind === 'me') return <GraduationCap size={14} />;
     if (kind === 'sci' || kind === 'sup') return <Users size={14} />;
+    if (kind === 'progress') return <CalendarClock size={14} />;
+    if (kind === 'req') return <CheckCircle2 size={14} />;
+    if (kind === 'pay') return <Calculator size={14} />;
     if (kind === 'excel') return <FileSpreadsheet size={14} />;
     if (kind === 'profile') return <UserCircle size={14} />;
     if (kind === 'notif') return <Bell size={14} />;

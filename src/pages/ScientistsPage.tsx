@@ -455,6 +455,7 @@ export function ScientistsPage({ user: _user, catalogs }: { user: AuthUser; cata
               openEditModal(row.original);
             }}
             title="Sửa hồ sơ"
+            aria-label={`Sửa hồ sơ ${row.original.full_name}`}
           >
             <Edit3 size={13} />
           </Button>
@@ -468,7 +469,7 @@ export function ScientistsPage({ user: _user, catalogs }: { user: AuthUser; cata
   return (
     <div className="space-y-5">
       <PageTop
-        title="Cán bộ & Hội đồng"
+        title="Nhà khoa học"
         count={visibleItems.length}
         actions={
           <>

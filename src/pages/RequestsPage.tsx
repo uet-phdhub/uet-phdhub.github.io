@@ -1,13 +1,11 @@
-import { Bell, CheckCircle2, Plus, XCircle } from 'lucide-react';
+import { CheckCircle2, Plus, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { AuthUser, ChangeRequestType } from '../../shared/types';
 import { apiFetch } from '../shared/api';
 import { formatDateTimeVN, formatDateVN } from '../shared/format';
-import { Button, Drawer, Field, Modal, PageTop, Panel, SegmentedControl, StatusDot, Tag, UnderlineTabs, type StatusTone } from '../shared/ui';
-
-type MainTab = 'requests' | 'cycles';
+import { Button, Drawer, Field, Modal, PageTop, Panel, SegmentedControl, StatusDot, type StatusTone } from '../shared/ui';
 
 const TYPE_OPTIONS: Array<{ value: ChangeRequestType; label: string }> = [
   { value: 'extension', label: 'Gia hạn thời gian đào tạo' },
@@ -43,8 +41,14 @@ function reqStatusTone(st: string): StatusTone {
 
 export function RequestsPage({ user, onChanged }: { user: AuthUser; onChanged: () => Promise<void> }) {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const isStaff = user.role === 'admin' || user.role === 'staff';
-  const [tab, setTab] = useState<MainTab>('requests');
+
+  useEffect(() => {
+    if (isStaff && searchParams.get('tab') === 'cycles') {
+      navigate('/progress', { replace: true });
+    }
+  }, [isStaff, searchParams, navigate]);
 
   // Electronic Requests State
   const [requests, setRequests] = useState<any[]>([]);
@@ -74,19 +78,6 @@ export function RequestsPage({ user, onChanged }: { user: AuthUser; onChanged: (
   const [decisionDate, setDecisionDate] = useState(new Date().toISOString().slice(0, 10));
   const [submittingDecision, setSubmittingDecision] = useState(false);
 
-  // Reporting Cycles State (Admin)
-  const [cycles, setCycles] = useState<any[]>([]);
-  const [selectedCycleId, setSelectedCycleId] = useState<number | null>(null);
-  const [cycleSummary, setCycleSummary] = useState<any | null>(null);
-  const [showNewCycle, setShowNewCycle] = useState(false);
-  const [cycleForm, setCycleForm] = useState({
-    term_code: 'HK1-2026-2027',
-    title: 'Báo cáo tiến độ HK1 năm học 2026–2027',
-    open_date: new Date().toISOString().slice(0, 10),
-    due_date: '',
-    notes: '',
-  });
-
   const loadRequests = useCallback(async () => {
     setLoading(true);
     try {
@@ -100,34 +91,9 @@ export function RequestsPage({ user, onChanged }: { user: AuthUser; onChanged: (
     }
   }, [statusFilter]);
 
-  const loadCycles = useCallback(async () => {
-    if (!isStaff) return;
-    try {
-      const data = await apiFetch<{ items: any[] }>('/api/reporting-cycles');
-      const list = data.items || [];
-      setCycles(list);
-      if (list.length > 0 && !selectedCycleId) {
-        setSelectedCycleId(Number(list[0].id));
-      }
-    } catch {}
-  }, [isStaff, selectedCycleId]);
-
   useEffect(() => {
     loadRequests();
   }, [loadRequests]);
-
-  useEffect(() => {
-    if (tab === 'cycles' && isStaff) {
-      loadCycles();
-    }
-  }, [tab, isStaff, loadCycles]);
-
-  useEffect(() => {
-    if (!selectedCycleId || !isStaff) return;
-    apiFetch(`/api/reporting-cycles/${selectedCycleId}/summary`)
-      .then(setCycleSummary)
-      .catch(() => {});
-  }, [selectedCycleId, isStaff]);
 
   useEffect(() => {
     if (!showCreate) return;
@@ -227,62 +193,21 @@ export function RequestsPage({ user, onChanged }: { user: AuthUser; onChanged: (
     }
   };
 
-  const handleCreateCycle = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      const created = await apiFetch('/api/reporting-cycles', {
-        method: 'POST',
-        body: JSON.stringify(cycleForm),
-      });
-      toast.success(`Đã mở đợt ${created.term_code}.`);
-      setShowNewCycle(false);
-      await loadCycles();
-      setSelectedCycleId(Number(created.id));
-    } catch (err: any) {
-      toast.error(err.message);
-    }
-  };
-
-  const handleRemindMissing = async () => {
-    if (!selectedCycleId) return;
-    try {
-      const res = await apiFetch(`/api/reporting-cycles/${selectedCycleId}/remind`, { method: 'POST' });
-      toast.success(`Đã gửi nhắc nộp tới ${res.reminded} NCS chưa báo cáo.`);
-    } catch (err: any) {
-      toast.error(err.message);
-    }
-  };
+  const pendingCount = requests.filter((r) => r.status === 'submitted' || r.status === 'supervisor_approved').length;
 
   return (
     <div className="space-y-5">
       <PageTop
-        title={isStaff ? 'Phê duyệt & Đợt báo cáo' : 'Yêu cầu điện tử'}
+        title={isStaff ? 'Phê duyệt yêu cầu' : 'Yêu cầu điện tử'}
+        meta={pendingCount > 0 ? `${pendingCount} hồ sơ đang chờ xử lý` : undefined}
         actions={
-          tab === 'requests' ? (
-            <Button variant="primary" leadingIcon={<Plus size={14} />} onClick={() => setShowCreate(true)}>
-              Tạo yêu cầu
-            </Button>
-          ) : isStaff ? (
-            <Button variant="primary" leadingIcon={<Plus size={14} />} onClick={() => setShowNewCycle(true)}>
-              Mở đợt báo cáo
-            </Button>
-          ) : null
+          <Button variant="primary" leadingIcon={<Plus size={14} />} onClick={() => setShowCreate(true)}>
+            Tạo yêu cầu
+          </Button>
         }
       />
 
-      {isStaff && (
-        <UnderlineTabs<MainTab>
-          value={tab}
-          onChange={setTab}
-          items={[
-            { value: 'requests', label: 'Yêu cầu phê duyệt', count: requests.filter((r) => r.status === 'submitted' || r.status === 'supervisor_approved').length },
-            { value: 'cycles', label: 'Đợt báo cáo tiến độ', count: cycles.filter((c) => c.status === 'open').length },
-          ]}
-        />
-      )}
-
-      {tab === 'requests' && (
-        <Panel className="overflow-hidden">
+      <Panel className="overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
             <SegmentedControl
               value={statusFilter}
@@ -356,122 +281,6 @@ export function RequestsPage({ user, onChanged }: { user: AuthUser; onChanged: (
             </table>
           </div>
         </Panel>
-      )}
-
-      {tab === 'cycles' && isStaff && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <Panel className="lg:col-span-4 overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-200 font-display text-sm font-semibold text-slate-900">
-              Danh sách đợt báo cáo
-            </div>
-            <div className="divide-y divide-slate-100">
-              {cycles.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-400">Chưa mở đợt báo cáo nào.</div>
-              ) : (
-                cycles.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setSelectedCycleId(Number(c.id))}
-                    className={`w-full px-4 py-3 text-left text-xs cursor-pointer transition-colors ${
-                      Number(c.id) === selectedCycleId ? 'bg-[#eff5fc]/70' : 'hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-900">{c.term_code}</span>
-                      <Tag tone={c.status === 'open' ? 'info' : 'neutral'}>{c.status === 'open' ? 'Đang mở' : 'Đã đóng'}</Tag>
-                    </div>
-                    <div className="text-slate-600 mt-0.5 truncate">{c.title}</div>
-                    <div className="mono text-[11px] text-slate-400 mt-1">Hạn: {formatDateVN(c.due_date)}</div>
-                  </button>
-                ))
-              )}
-            </div>
-          </Panel>
-
-          <div className="lg:col-span-8 space-y-4">
-            {cycleSummary ? (
-              <>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div className="bg-white border border-slate-200 rounded-lg px-4 py-3">
-                    <div className="text-[11px] text-slate-500">NCS đang học</div>
-                    <div className="mt-1 font-display text-xl font-semibold text-slate-900 tabular">{cycleSummary.stats.totalActive}</div>
-                  </div>
-                  <div className="bg-white border border-slate-200 rounded-lg px-4 py-3">
-                    <div className="text-[11px] text-slate-500">Đã nộp</div>
-                    <div className="mt-1 font-display text-xl font-semibold text-[#034ea1] tabular">{cycleSummary.stats.submittedCount}</div>
-                  </div>
-                  <div className="bg-white border border-slate-200 rounded-lg px-4 py-3">
-                    <div className="text-[11px] text-slate-500">Chưa nộp</div>
-                    <div className="mt-1 font-display text-xl font-semibold text-rose-700 tabular">{cycleSummary.stats.missingCount}</div>
-                  </div>
-                  <div className="bg-white border border-slate-200 rounded-lg px-4 py-3">
-                    <div className="text-[11px] text-slate-500">CBHD đã duyệt</div>
-                    <div className="mt-1 font-display text-xl font-semibold text-emerald-700 tabular">{cycleSummary.stats.approvedCount}</div>
-                  </div>
-                </div>
-
-                <Panel className="overflow-hidden">
-                  <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="font-display text-sm font-semibold text-slate-900">
-                      NCS chưa nộp ({cycleSummary.missing.length})
-                    </h3>
-                    <div className="flex items-center gap-2">
-                      {cycleSummary.missing.length > 0 && (
-                        <Button size="sm" variant="primary" leadingIcon={<Bell size={13} />} onClick={handleRemindMissing}>
-                          Nhắc nộp ({cycleSummary.missing.length})
-                        </Button>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={async () => {
-                          const next = cycleSummary.cycle.status === 'open' ? 'closed' : 'open';
-                          await apiFetch(`/api/reporting-cycles/${cycleSummary.cycle.id}`, {
-                            method: 'PUT',
-                            body: JSON.stringify({ status: next }),
-                          });
-                          toast.success(next === 'closed' ? 'Đã chốt đóng đợt báo cáo.' : 'Đã mở lại đợt báo cáo.');
-                          await loadCycles();
-                          setCycleSummary(await apiFetch(`/api/reporting-cycles/${cycleSummary.cycle.id}/summary`));
-                        }}
-                      >
-                        {cycleSummary.cycle.status === 'open' ? 'Đóng đợt' : 'Mở lại'}
-                      </Button>
-                    </div>
-                  </div>
-                  <table className="uet-table">
-                    <thead>
-                      <tr>
-                        <th className="px-4 py-2">Mã NCS</th>
-                        <th className="px-3 py-2">Họ và tên</th>
-                        <th className="px-3 py-2">Khoa</th>
-                        <th className="px-4 py-2">Email</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {cycleSummary.missing.length === 0 ? (
-                        <tr><td colSpan={4} className="px-4 py-8 text-center text-xs text-emerald-700">100% NCS đang học đã nộp báo cáo.</td></tr>
-                      ) : (
-                        cycleSummary.missing.map((m: any) => (
-                          <tr key={m.phd_id}>
-                            <td className="px-4 py-2.5 mono text-xs font-semibold text-[#034ea1]">{m.phd_code}</td>
-                            <td className="px-3 py-2.5 font-medium text-slate-900">{m.full_name}</td>
-                            <td className="px-3 py-2.5 text-xs text-slate-500">{m.faculty_short_name || '—'}</td>
-                            <td className="px-4 py-2.5 mono text-[11px] text-slate-500">{m.email || '—'}</td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </Panel>
-              </>
-            ) : (
-              <Panel className="p-8 text-center text-xs text-slate-400">Chọn một đợt báo cáo bên trái để xem tiến độ.</Panel>
-            )}
-          </div>
-        </div>
-      )}
 
       {/* Request Detail & Approval Slide-over Drawer */}
       <Drawer
@@ -700,36 +509,6 @@ export function RequestsPage({ user, onChanged }: { user: AuthUser; onChanged: (
           <Field label="Link minh chứng (nếu có)">
             <input value={createForm.evidence_url} onChange={(e) => setCreateForm({ ...createForm, evidence_url: e.target.value })} placeholder="https://drive.google.com/..." />
           </Field>
-        </form>
-      </Modal>
-
-      {/* Create Reporting Cycle Modal */}
-      <Modal
-        open={showNewCycle}
-        onOpenChange={setShowNewCycle}
-        title="Mở đợt báo cáo tiến độ mới"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setShowNewCycle(false)}>Hủy</Button>
-            <Button type="submit" form="create-cycle-form" variant="primary">Mở đợt</Button>
-          </>
-        }
-      >
-        <form id="create-cycle-form" onSubmit={handleCreateCycle} className="space-y-3">
-          <Field label="Mã kỳ" required>
-            <input required value={cycleForm.term_code} onChange={(e) => setCycleForm({ ...cycleForm, term_code: e.target.value })} />
-          </Field>
-          <Field label="Tiêu đề đợt báo cáo" required>
-            <input required value={cycleForm.title} onChange={(e) => setCycleForm({ ...cycleForm, title: e.target.value })} />
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Ngày mở" required>
-              <input type="date" required value={cycleForm.open_date} onChange={(e) => setCycleForm({ ...cycleForm, open_date: e.target.value })} />
-            </Field>
-            <Field label="Hạn nộp" required>
-              <input type="date" required value={cycleForm.due_date} onChange={(e) => setCycleForm({ ...cycleForm, due_date: e.target.value })} />
-            </Field>
-          </div>
         </form>
       </Modal>
     </div>
