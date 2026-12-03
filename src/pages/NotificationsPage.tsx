@@ -1,10 +1,17 @@
-import { CheckCheck, Clock, RefreshCw, Send } from 'lucide-react';
+import { AlertTriangle, CheckCheck, Clock, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import type { AuthUser } from '../../shared/types';
 import { apiFetch } from '../shared/api';
 import { formatDateTimeVN } from '../shared/format';
-import { Button, Field, PageTop, Panel, StatusDot, Tag } from '../shared/ui';
+import { Button, ConfirmDialog, Field, PageTop, Panel, StatusDot, Tag } from '../shared/ui';
+
+const STATUS_LABELS: Record<string, string> = {
+  sent: 'Đã gửi',
+  queued: 'Chờ gửi',
+  failed: 'Lỗi',
+  website_only: 'Chỉ web',
+};
 
 export function NotificationsPage({ user, onUnreadChanged }: { user: AuthUser; onUnreadChanged: () => Promise<void> }) {
   const isStaff = user.role === 'admin' || user.role === 'staff';
@@ -12,6 +19,7 @@ export function NotificationsPage({ user, onUnreadChanged }: { user: AuthUser; o
   const [adminData, setAdminData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
   const [compose, setCompose] = useState({
     targetGroup: 'all_active_phds',
@@ -142,6 +150,17 @@ export function NotificationsPage({ user, onUnreadChanged }: { user: AuthUser; o
                     Thử gửi lại lỗi ({adminData.stats.failed})
                   </Button>
                 )}
+                {(adminData?.stats?.queued > 0 || adminData?.stats?.failed > 0) && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    leadingIcon={<Trash2 size={13} />}
+                    disabled={busy}
+                    onClick={() => setConfirmClearOpen(true)}
+                  >
+                    Dọn hàng đợi ({(adminData?.stats?.queued || 0) + (adminData?.stats?.failed || 0)})
+                  </Button>
+                )}
                 <Button size="sm" variant="primary" leadingIcon={<RefreshCw size={13} />} disabled={busy} onClick={handleDrainQueue}>
                   Gửi hàng đợi
                 </Button>
@@ -153,11 +172,24 @@ export function NotificationsPage({ user, onUnreadChanged }: { user: AuthUser; o
 
       {isStaff && adminData && (
         <>
+          {adminData.stats.redirectTo && (
+            <div className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-950">
+              <AlertTriangle size={14} className="shrink-0 text-amber-700" />
+              <span>
+                <strong>Chế độ thử nghiệm Email:</strong> mọi email gửi ra đều được chuyển hướng về{' '}
+                <span className="mono font-semibold">{adminData.stats.redirectTo}</span> (không gửi tới người nhận thật).
+              </span>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 bg-white border border-slate-200 rounded-lg text-xs">
             <span>
-              <span className="text-slate-400 mr-1.5">Provider</span>
+              <span className="text-slate-500 mr-1.5">Provider</span>
               <strong className="mono uppercase text-slate-800">{adminData.stats.provider}</strong>
             </span>
+            {adminData.stats.autoDrain === false && (
+              <Tag tone="warning">Gửi thủ công</Tag>
+            )}
             <span className="tabular">
               <span className="text-slate-400 mr-1.5">Hôm nay</span>
               <strong className="text-[#034ea1]">{adminData.stats.sentToday} / {adminData.stats.dailyCap}</strong>
@@ -234,13 +266,20 @@ export function NotificationsPage({ user, onUnreadChanged }: { user: AuthUser; o
                       adminData.items.map((n: any) => (
                         <tr key={n.id}>
                           <td className="px-4 py-2.5 mono text-[11px] text-slate-600">{n.recipient_email}</td>
-                          <td className="px-3 py-2.5 text-xs text-slate-900 max-w-[240px] truncate" title={n.subject}>{n.subject}</td>
+                          <td className="px-3 py-2.5 text-xs text-slate-900 max-w-[260px]">
+                            <div className="truncate" title={n.subject}>{n.subject}</div>
+                            {n.error && (
+                              <div className="text-[11px] text-rose-700 truncate mt-0.5" title={n.error}>
+                                {n.error}
+                              </div>
+                            )}
+                          </td>
                           <td className="px-3 py-2.5">
                             <StatusDot tone={n.status === 'sent' ? 'success' : n.status === 'failed' ? 'error' : n.status === 'queued' ? 'warning' : 'neutral'}>
-                              {n.status}
+                              {STATUS_LABELS[n.status] || n.status}
                             </StatusDot>
                           </td>
-                          <td className="px-4 py-2.5 text-right mono text-[11px] text-slate-400">{formatDateTimeVN(n.created_at)}</td>
+                          <td className="px-4 py-2.5 text-right mono text-[11px] text-slate-500 whitespace-nowrap">{formatDateTimeVN(n.created_at)}</td>
                         </tr>
                       ))
                     )}
@@ -286,6 +325,18 @@ export function NotificationsPage({ user, onUnreadChanged }: { user: AuthUser; o
           </div>
         )}
       </Panel>
+      <ConfirmDialog
+        open={confirmClearOpen}
+        onOpenChange={setConfirmClearOpen}
+        title="Dọn hàng đợi email chờ / lỗi"
+        description="Toàn bộ thông báo đang chờ gửi email hoặc bị lỗi sẽ chuyển sang trạng thái 'Chỉ web' (vẫn hiển thị trên hệ thống nhưng không gửi email ra ngoài)."
+        confirmLabel="Chuyển sang Chỉ web"
+        onConfirm={async () => {
+          const res = await apiFetch<{ cleared: number }>('/api/notifications/clear-queue', { method: 'POST' });
+          toast.success(`Đã chuyển ${res.cleared} thông báo sang chế độ Chỉ web.`);
+          await loadAll();
+        }}
+      />
     </div>
   );
 }

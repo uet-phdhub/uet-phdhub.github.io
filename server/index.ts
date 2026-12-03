@@ -2,7 +2,7 @@ import { createApp } from './app';
 import { ALLOW_DEV_LOGIN, DEFAULT_JWT_SECRET, JWT_SECRET } from './config';
 import { initDb } from './db/initDb';
 import { seedDemoDataIfEmpty } from './db/seedData';
-import { getActiveEmailProvider, sendQueuedNotificationBatch } from './services/email';
+import { getActiveEmailProvider, isEmailAutoDrainEnabled, sendQueuedNotificationBatch } from './services/email';
 
 export async function startServer() {
   if (process.env.NODE_ENV === 'production' && !ALLOW_DEV_LOGIN && (JWT_SECRET === DEFAULT_JWT_SECRET || JWT_SECRET.length < 24)) {
@@ -20,9 +20,9 @@ export async function startServer() {
     console.log(`[UET PhDHub] Server running on http://localhost:${PORT}`);
   });
 
-  // Auto-drain email queue every 30 minutes when email provider is configured
+  // Auto-drain email queue every 30 minutes when email provider & auto-drain are enabled
   const drainQueue = async () => {
-    if (getActiveEmailProvider() === 'none') return;
+    if (getActiveEmailProvider() === 'none' || !isEmailAutoDrainEnabled()) return;
     try {
       const res = await sendQueuedNotificationBatch({ ignoreBatchSize: false });
       if (res.sent > 0 || res.failed > 0) {

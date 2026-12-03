@@ -7,6 +7,8 @@ import {
   emailDailySendCap,
   emailSentTodayCount,
   getActiveEmailProvider,
+  getEmailRedirectTo,
+  isEmailAutoDrainEnabled,
   sendQueuedNotificationBatch,
 } from '../services/email';
 import { scanAndQueueDeadlineReminders } from '../services/reminders';
@@ -77,6 +79,8 @@ notificationsRouter.get('/api/notifications/admin', authenticateToken, requireRo
   res.json({
     stats: {
       provider: getActiveEmailProvider(),
+      redirectTo: getEmailRedirectTo(),
+      autoDrain: isEmailAutoDrainEnabled(),
       sentToday,
       dailyCap,
       remainingToday: Math.max(0, dailyCap - sentToday),
@@ -149,6 +153,13 @@ notificationsRouter.post('/api/notifications/retry-failed', authenticateToken, r
   const queueRes = await sendQueuedNotificationBatch({ ignoreBatchSize: false });
   await recordAudit(req.user, 'retry_failed_emails', 'notifications', 'failed', `Đưa ${upd.rowsAffected || 0} email lỗi về hàng đợi`);
   res.json({ requeued: upd.rowsAffected || 0, ...queueRes });
+});
+
+notificationsRouter.post('/api/notifications/clear-queue', authenticateToken, requireRoles('admin', 'staff'), async (req: AuthedRequest, res) => {
+  const upd = await db.execute("UPDATE notifications SET status = 'website_only', error = NULL WHERE status IN ('queued', 'failed')");
+  const cleared = Number(upd.rowsAffected || 0);
+  await recordAudit(req.user, 'clear_email_queue', 'notifications', 'queue', `Chuyển ${cleared} email chờ/lỗi sang chế độ chỉ hiển thị web`);
+  res.json({ cleared });
 });
 
 // Cron endpoints for GitHub Actions (07:05 Vietnam daily)

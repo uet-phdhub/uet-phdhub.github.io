@@ -19,6 +19,15 @@ export function getActiveEmailProvider(): string {
     .toLowerCase();
 }
 
+export function getEmailRedirectTo(): string | null {
+  const raw = String(process.env.EMAIL_REDIRECT_TO || '').trim().toLowerCase();
+  return raw && raw.includes('@') ? raw : null;
+}
+
+export function isEmailAutoDrainEnabled(): boolean {
+  return String(process.env.EMAIL_AUTO_DRAIN || 'true').trim().toLowerCase() !== 'false';
+}
+
 export function emailDailySendCap(): number {
   const n = Number(process.env.EMAIL_DAILY_SEND_CAP || 250);
   if (!Number.isFinite(n) || n < 1) return 250;
@@ -116,15 +125,23 @@ export async function createNotification(input: {
 export async function sendNotificationEmail(
   notificationId: number,
   data: { recipient_email: string; subject: string; body: string }
-): Promise<'sent' | 'queued' | 'failed'> {
+): Promise<'sent' | 'queued' | 'failed' | 'auth_error'> {
   const provider = getActiveEmailProvider();
   const from = process.env.EMAIL_FROM || process.env.NOTIFICATION_EMAIL_FROM;
   if (!from || provider === 'none' || !notificationId) return 'queued';
   if ((await emailSentTodayCount()) >= emailDailySendCap()) return 'queued';
 
+  const redirectTo = getEmailRedirectTo();
+  const targetEmail = redirectTo || data.recipient_email;
+  const plainBody = data.body.replace(/<[^>]+>/g, '');
+  const effectiveSubject = redirectTo ? `[TEST → ${data.recipient_email}] ${data.subject}` : data.subject;
+  const effectiveText = redirectTo
+    ? `[CHẾ ĐỘ THỬ NGHIỆM — Người nhận gốc: ${data.recipient_email}]\n\n${plainBody}`
+    : plainBody;
+
+  let isAuthError = false;
   try {
     let response: Response;
-    const plainText = data.body.replace(/<[^>]+>/g, '');
 
     if (provider === 'brevo') {
       const apiKey = process.env.BREVO_API_KEY;
@@ -138,9 +155,9 @@ export async function sendNotificationEmail(
         },
         body: JSON.stringify({
           sender: parseEmailAddress(from),
-          to: [parseEmailAddress(data.recipient_email)],
-          subject: data.subject,
-          textContent: plainText,
+          to: [parseEmailAddress(targetEmail)],
+          subject: effectiveSubject,
+          textContent: effectiveText,
         }),
       });
     } else if (provider === 'resend') {
@@ -154,9 +171,9 @@ export async function sendNotificationEmail(
         },
         body: JSON.stringify({
           from,
-          to: [data.recipient_email],
-          subject: data.subject,
-          text: plainText,
+          to: [targetEmail],
+          subject: effectiveSubject,
+          text: effectiveText,
         }),
       });
     } else {
@@ -170,6 +187,10 @@ export async function sendNotificationEmail(
         args: ['Vượt tốc độ gửi của provider; giữ trong hàng đợi.', provider, notificationId],
       });
       return 'queued';
+    }
+    if (response.status === 401 || response.status === 403) {
+      isAuthError = true;
+      throw new Error(text.slice(0, 1000));
     }
     if (!response.ok) throw new Error(text.slice(0, 1000));
 
@@ -198,7 +219,7 @@ export async function sendNotificationEmail(
             WHERE id = ?`,
       args: [String(err?.message || err).slice(0, 1000), provider, notificationId],
     });
-    return 'failed';
+    return isAuthError ? 'auth_error' : 'failed';
   }
 }
 
@@ -246,6 +267,7 @@ export async function sendQueuedNotificationBatch(options: { requestedLimit?: nu
 
   let sent = 0;
   let failed = 0;
+  let abortedByAuthError = false;
   for (const row of rows) {
     const result = await sendNotificationEmail(Number(row.id), {
       recipient_email: row.recipient_email,
@@ -254,7 +276,11 @@ export async function sendQueuedNotificationBatch(options: { requestedLimit?: nu
     });
     if (result === 'sent') sent++;
     else if (result === 'failed') failed++;
-    else break;
+    else if (result === 'auth_error') {
+      failed++;
+      abortedByAuthError = true;
+      break;
+    } else break;
   }
 
   return {
@@ -263,5 +289,8 @@ export async function sendQueuedNotificationBatch(options: { requestedLimit?: nu
     skipped: Math.max(0, rows.length - sent - failed),
     remaining_today: Math.max(0, remainingToday - sent),
     provider,
+    ...(abortedByAuthError
+      ? { message: 'Dừng xả hàng đợi do lỗi xác thực/IP từ cổng email (HTTP 401/403). Kiểm tra cấu hình Brevo.' }
+      : {}),
   };
 }

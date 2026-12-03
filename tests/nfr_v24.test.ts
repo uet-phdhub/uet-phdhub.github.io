@@ -9,6 +9,7 @@ import { createApp } from '../server/app';
 import { initDb } from '../server/db/initDb';
 import { seedDemoDataIfEmpty } from '../server/db/seedData';
 import { resetAllRateLimitersForTest } from '../server/middlewares/security';
+import { getEmailRedirectTo, isEmailAutoDrainEnabled } from '../server/services/email';
 import { matchesVietnameseQuery, normalizeVietnamese } from '../shared/text';
 
 let server: Server;
@@ -231,4 +232,54 @@ test('v2.4 Sliding-window rate limiter enforces 429 + Retry-After on sensitive a
   assert.equal(blocked.status, 429);
   assert.ok(Number(blocked.headers.get('retry-after')) >= 1);
   resetAllRateLimitersForTest();
+});
+
+test('v2.4.1 Email safety: EMAIL_REDIRECT_TO, EMAIL_AUTO_DRAIN & clear-queue endpoint', async () => {
+  const prevRedirect = process.env.EMAIL_REDIRECT_TO;
+  const prevAutoDrain = process.env.EMAIL_AUTO_DRAIN;
+  try {
+    process.env.EMAIL_REDIRECT_TO = 'TestAdmin@vnu.edu.vn';
+    process.env.EMAIL_AUTO_DRAIN = 'false';
+    assert.equal(getEmailRedirectTo(), 'testadmin@vnu.edu.vn');
+    assert.equal(isEmailAutoDrainEnabled(), false);
+
+    const admin = await devLogin('ctsv.admin@vnu.edu.vn');
+
+    // Queue a notification
+    const sendRes = await reqJson(
+      '/api/notifications/send',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          targetGroup: 'custom',
+          emails: ['student.sample@vnu.edu.vn'],
+          subject: 'Test clear queue',
+          body: 'Test body',
+          delivery_mode: 'website_and_email',
+        }),
+      },
+      admin.token
+    );
+    assert.equal(sendRes.status, 200);
+
+    const beforeStats = await reqJson('/api/notifications/admin', {}, admin.token);
+    assert.equal(beforeStats.status, 200);
+    assert.equal(beforeStats.json.stats.redirectTo, 'testadmin@vnu.edu.vn');
+    assert.equal(beforeStats.json.stats.autoDrain, false);
+    assert.ok(beforeStats.json.stats.queued >= 1);
+
+    // Clear queue -> converts queued/failed to website_only
+    const clearRes = await reqJson('/api/notifications/clear-queue', { method: 'POST' }, admin.token);
+    assert.equal(clearRes.status, 200);
+    assert.ok(clearRes.json.cleared >= 1);
+
+    const afterStats = await reqJson('/api/notifications/admin', {}, admin.token);
+    assert.equal(afterStats.json.stats.queued, 0);
+    assert.equal(afterStats.json.stats.failed, 0);
+  } finally {
+    if (prevRedirect === undefined) delete process.env.EMAIL_REDIRECT_TO;
+    else process.env.EMAIL_REDIRECT_TO = prevRedirect;
+    if (prevAutoDrain === undefined) delete process.env.EMAIL_AUTO_DRAIN;
+    else process.env.EMAIL_AUTO_DRAIN = prevAutoDrain;
+  }
 });
