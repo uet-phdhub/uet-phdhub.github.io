@@ -1,11 +1,13 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
+  AlertCircle,
   ArrowUpRight,
   Check,
   ChevronDown,
   Copy,
   Download,
+  Edit3,
   Lock,
   Plus,
   RotateCcw,
@@ -20,6 +22,7 @@ import { STUDY_STATUS_LABELS, SUPERVISION_ROLE_LABELS } from '../../shared/regul
 import { matchesVietnameseQuery } from '../../shared/text';
 import type { AuthUser, StudyStatus, SupervisionRole } from '../../shared/types';
 import type { AppCatalogs } from '../App';
+import { QuickStatusModal, type QuickStatusTarget } from '../components/QuickStatusModal';
 import { apiFetch, downloadBlob, getCachedApi } from '../shared/api';
 import { computePhdLifecycleStage, copyValue, formatDateVN, PHD_LIFECYCLE_STAGES } from '../shared/format';
 import {
@@ -63,15 +66,29 @@ const DEADLINE_ALERT_LABELS: Record<string, string> = {
   warning: '≤ 90 ngày',
 };
 
+function isNeedsStatusReview(p: any): boolean {
+  if (p.is_completed) return false;
+  const st = String(p.study_status || 'studying');
+  if (['graduated', 'withdrawn', 'transferred'].includes(st)) return false;
+  const overdue = p.deadlines?.standard?.level === 'overdue' || p.deadlines?.max?.level === 'overdue';
+  const hasDefenseWhileActive = Boolean(p.defense_date && String(p.defense_date).trim()) && st !== 'defended';
+  const hasGradYearWhileActive = Boolean(p.graduation_year);
+  return overdue || hasDefenseWhileActive || hasGradYearWhileActive;
+}
+
 export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppCatalogs }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const isStaff = user.role === 'admin' || user.role === 'staff';
   const supervisorView = user.role === 'supervisor' || searchParams.get('view') === 'supervisor';
+  const canQuickEdit = isStaff && !supervisorView;
 
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedPhd, setSelectedPhd] = useState<any | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [quickTarget, setQuickTarget] = useState<QuickStatusTarget | null>(null);
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
 
   const [search, setSearch] = useState(searchParams.get('search') || '');
   const [facultyId, setFacultyId] = useState(searchParams.get('facultyId') || '');
@@ -79,6 +96,7 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
   const [studyStatus, setStudyStatus] = useState(searchParams.get('studyStatus') || 'all');
   const [pubStatus, setPubStatus] = useState(searchParams.get('pubStatus') || 'all');
   const [deadlineAlert, setDeadlineAlert] = useState(searchParams.get('deadlineAlert') || 'all');
+  const [needsReviewOnly, setNeedsReviewOnly] = useState(searchParams.get('review') === '1');
   const [includeCompleted, setIncludeCompleted] = useState(true);
 
   const [showCreate, setShowCreate] = useState(searchParams.get('create') === '1');
@@ -151,6 +169,7 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
       if (studyStatus !== 'all') next.set('studyStatus', studyStatus);
       if (pubStatus !== 'all') next.set('pubStatus', pubStatus);
       if (deadlineAlert !== 'all') next.set('deadlineAlert', deadlineAlert);
+      if (needsReviewOnly) next.set('review', '1');
       if (supervisorView) next.set('view', 'supervisor');
       if (showCreate) next.set('create', '1');
       if (next.toString() !== searchParams.toString()) {
@@ -158,12 +177,18 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
       }
     }, 220);
     return () => window.clearTimeout(timer);
-  }, [search, facultyId, majorId, studyStatus, pubStatus, deadlineAlert, supervisorView, showCreate, searchParams, setSearchParams]);
+  }, [search, facultyId, majorId, studyStatus, pubStatus, deadlineAlert, needsReviewOnly, supervisorView, showCreate, searchParams, setSearchParams]);
+
+  const needsReviewCount = useMemo(() => items.filter(isNeedsStatusReview).length, [items]);
 
   // Instant Vietnamese accent-insensitive filtering across code, name, title, supervisors, faculty, cohort
   const visibleItems = useMemo(() => {
-    if (!search.trim()) return items;
-    return items.filter((p) =>
+    let list = items;
+    if (needsReviewOnly) {
+      list = list.filter(isNeedsStatusReview);
+    }
+    if (!search.trim()) return list;
+    return list.filter((p) =>
       matchesVietnameseQuery(search, [
         p.phd_code,
         p.full_name,
@@ -179,7 +204,38 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
         ...(p.supervisions || []).map((s: any) => `${s.title_display || ''} ${s.full_name || ''}`),
       ])
     );
-  }, [items, search]);
+  }, [items, search, needsReviewOnly]);
+
+  const selectedPhdList = useMemo(
+    () => items.filter((p) => selectedIds.has(Number(p.id))).map((p) => ({ id: Number(p.id), phd_code: p.phd_code, full_name: p.full_name })),
+    [items, selectedIds]
+  );
+
+  const allVisibleSelected = useMemo(
+    () => visibleItems.length > 0 && visibleItems.every((p) => selectedIds.has(Number(p.id))),
+    [visibleItems, selectedIds]
+  );
+
+  const toggleSelectAllVisible = useCallback(() => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        visibleItems.forEach((p) => next.delete(Number(p.id)));
+      } else {
+        visibleItems.forEach((p) => next.add(Number(p.id)));
+      }
+      return next;
+    });
+  }, [allVisibleSelected, visibleItems]);
+
+  const toggleSelectOne = useCallback((id: number) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
 
   const popoverFilterCount =
     (facultyId ? 1 : 0) +
@@ -189,7 +245,7 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
     (deadlineAlert !== 'all' ? 1 : 0) +
     (!includeCompleted ? 1 : 0);
 
-  const hasAnyFilter = Boolean(search.trim()) || popoverFilterCount > 0;
+  const hasAnyFilter = Boolean(search.trim()) || needsReviewOnly || popoverFilterCount > 0;
 
   const resetFilters = () => {
     setSearch('');
@@ -198,6 +254,7 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
     setStudyStatus('all');
     setPubStatus('all');
     setDeadlineAlert('all');
+    setNeedsReviewOnly(false);
     setIncludeCompleted(true);
   };
 
@@ -273,8 +330,39 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
     }
   };
 
-  const columns = useMemo<ColumnDef<any>[]>(
-    () => [
+  const columns = useMemo<ColumnDef<any>[]>(() => {
+    const cols: ColumnDef<any>[] = [];
+    if (canQuickEdit) {
+      cols.push({
+        id: 'select',
+        enableSorting: false,
+        enableHiding: false,
+        header: () => (
+          <input
+            type="checkbox"
+            checked={allVisibleSelected}
+            onChange={toggleSelectAllVisible}
+            onClick={(e) => e.stopPropagation()}
+            aria-label="Chọn tất cả NCS đang hiển thị"
+            className="cursor-pointer"
+          />
+        ),
+        cell: ({ row }) => {
+          const id = Number(row.original.id);
+          return (
+            <input
+              type="checkbox"
+              checked={selectedIds.has(id)}
+              onChange={() => toggleSelectOne(id)}
+              onClick={(e) => e.stopPropagation()}
+              aria-label={`Chọn ${row.original.full_name}`}
+              className="cursor-pointer"
+            />
+          );
+        },
+      });
+    }
+    cols.push(
       {
         id: 'phd_code',
         accessorKey: 'phd_code',
@@ -328,11 +416,28 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
         accessorKey: 'study_status',
         header: 'Tình trạng',
         meta: { label: 'Tình trạng' },
-        cell: ({ row }) => (
-          <StatusDot tone={statusTone(row.original.study_status)}>
-            {STUDY_STATUS_LABELS[row.original.study_status as StudyStatus] || row.original.study_status}
-          </StatusDot>
-        ),
+        cell: ({ row }) =>
+          canQuickEdit ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setQuickTarget(row.original);
+              }}
+              className="group inline-flex items-center gap-1.5 px-1.5 py-0.5 -mx-1.5 rounded hover:bg-slate-100 cursor-pointer transition-colors"
+              title="Bấm để cập nhật nhanh trạng thái"
+              aria-label={`Đổi trạng thái ${row.original.full_name}`}
+            >
+              <StatusDot tone={statusTone(row.original.study_status)}>
+                {STUDY_STATUS_LABELS[row.original.study_status as StudyStatus] || row.original.study_status}
+              </StatusDot>
+              <Edit3 size={11} className="text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+            </button>
+          ) : (
+            <StatusDot tone={statusTone(row.original.study_status)}>
+              {STUDY_STATUS_LABELS[row.original.study_status as StudyStatus] || row.original.study_status}
+            </StatusDot>
+          ),
       },
       {
         id: 'standard_deadline',
@@ -405,14 +510,15 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
               navigate(`/ncs/${row.original.id}`);
             }}
             title="Mở hồ sơ"
+            aria-label={`Mở hồ sơ ${row.original.full_name}`}
           >
             <ArrowUpRight size={14} />
           </Button>
         ),
-      },
-    ],
-    [navigate]
-  );
+      }
+    );
+    return cols;
+  }, [canQuickEdit, allVisibleSelected, toggleSelectAllVisible, selectedIds, toggleSelectOne, navigate]);
 
   const drawerStage = computePhdLifecycleStage(selectedPhd);
 
@@ -542,6 +648,25 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
               </label>
             </FilterPopover>
 
+            {canQuickEdit && (needsReviewCount > 0 || needsReviewOnly) && (
+              <button
+                type="button"
+                onClick={() => setNeedsReviewOnly((v) => !v)}
+                className={`h-9 px-3 rounded-md border text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                  needsReviewOnly
+                    ? 'border-amber-300 bg-amber-50 text-amber-900 font-semibold'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 font-medium'
+                }`}
+                title="Lọc nhanh NCS quá hạn chuẩn hoặc đã có ngày bảo vệ/năm tốt nghiệp nhưng chưa cập nhật trạng thái"
+              >
+                <AlertCircle size={13} className={needsReviewOnly ? 'text-amber-700' : 'text-amber-600'} />
+                <span>Cần rà soát</span>
+                <span className="tabular px-1.5 py-0.2 rounded-full bg-amber-100/90 text-amber-900 text-[11px] font-semibold">
+                  {needsReviewCount}
+                </span>
+              </button>
+            )}
+
             {activeChips.map((chip) => (
               <span
                 key={chip.key}
@@ -584,9 +709,21 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
               >
                 <Copy size={13} /> Chép mã
               </button>
-              <Button variant="primary" size="sm" onClick={() => navigate(`/ncs/${selectedPhd.id}`)}>
-                Mở chi tiết
-              </Button>
+              <div className="flex items-center gap-2">
+                {canQuickEdit && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    leadingIcon={<Edit3 size={12} />}
+                    onClick={() => setQuickTarget(selectedPhd)}
+                  >
+                    Đổi trạng thái
+                  </Button>
+                )}
+                <Button variant="primary" size="sm" onClick={() => navigate(`/ncs/${selectedPhd.id}`)}>
+                  Mở chi tiết
+                </Button>
+              </div>
             </>
           ) : null
         }
@@ -769,6 +906,54 @@ export function PhdListPage({ user, catalogs }: { user: AuthUser; catalogs: AppC
           </Field>
         </form>
       </Modal>
+
+      {canQuickEdit && selectedPhdList.length > 0 && (
+        <div
+          role="region"
+          aria-label="Thao tác hàng loạt"
+          className="no-print sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#034ea1]/25 bg-white/95 backdrop-blur px-4 py-2.5 shadow-lg"
+        >
+          <div className="flex items-center gap-2 text-xs font-medium text-slate-800">
+            <span className="inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-full bg-[#034ea1] text-white text-[11px] font-semibold tabular">
+              {selectedPhdList.length}
+            </span>
+            <span>NCS đang được chọn</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setSelectedIds(new Set())}>
+              Bỏ chọn
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              leadingIcon={<Edit3 size={13} />}
+              onClick={() => {
+                setQuickTarget(null);
+                setBulkModalOpen(true);
+              }}
+            >
+              Cập nhật trạng thái hàng loạt
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <QuickStatusModal
+        open={Boolean(quickTarget) || bulkModalOpen}
+        onOpenChange={(o) => {
+          if (!o) {
+            setQuickTarget(null);
+            setBulkModalOpen(false);
+          }
+        }}
+        target={quickTarget}
+        bulkTargets={bulkModalOpen ? selectedPhdList : undefined}
+        onUpdated={async () => {
+          if (bulkModalOpen) setSelectedIds(new Set());
+          await loadList();
+          setSelectedPhd(null);
+        }}
+      />
     </div>
   );
 }

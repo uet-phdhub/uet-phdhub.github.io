@@ -407,3 +407,101 @@ test('v2.4.2 Google Apps Script Relay (provider=gas) handles 302 redirect, EMAIL
     }
   }
 });
+
+test('v2.5 Quick Status Update (PATCH :id/status + Undo + 409) and Bulk Status Update', async () => {
+  const admin = await devLogin('ctsv.admin@vnu.edu.vn');
+  const phdUser = await devLogin('anhnd.ncs@vnu.edu.vn');
+
+  const list = await reqJson('/api/phd-students', {}, admin.token);
+  assert.equal(list.status, 200);
+  const activePhds = list.json.items.filter((p: any) => !p.is_completed);
+  assert.ok(activePhds.length >= 2, 'Expected at least 2 active PhDs');
+  const first = activePhds[0];
+  const second = activePhds[1];
+
+  // 1. Non-staff (PhD student) cannot quick-update status -> 403
+  const forbidden = await reqJson(
+    `/api/phd-students/${first.id}/status`,
+    { method: 'PATCH', body: JSON.stringify({ study_status: 'graduated' }) },
+    phdUser.token
+  );
+  assert.equal(forbidden.status, 403);
+
+  // 2. Stale revision -> 409 Conflict
+  const conflict = await reqJson(
+    `/api/phd-students/${first.id}/status`,
+    { method: 'PATCH', body: JSON.stringify({ study_status: 'defended', expectedRevision: 999 }) },
+    admin.token
+  );
+  assert.equal(conflict.status, 409);
+
+  // 3. Quick-update to defended -> keeps is_completed=0, stops overdue alert, returns previous for Undo
+  const toDefended = await reqJson(
+    `/api/phd-students/${first.id}/status`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        study_status: 'defended',
+        defense_date: '2026-05-15',
+        study_status_detail: 'Đã bảo vệ thành công LATS',
+        expectedRevision: first.revision,
+      }),
+    },
+    admin.token
+  );
+  assert.equal(toDefended.status, 200);
+  assert.equal(toDefended.json.current.study_status, 'defended');
+  assert.equal(toDefended.json.current.is_completed, 0);
+  assert.equal(toDefended.json.current.defense_date, '2026-05-15');
+  assert.equal(toDefended.json.previous.study_status, first.study_status);
+
+  // 4. Quick-update to graduated -> auto sets is_completed=1
+  const toGraduated = await reqJson(
+    `/api/phd-students/${first.id}/status`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        study_status: 'graduated',
+        graduation_year: 2026,
+        degree_award_decision_no: '999/QĐ-ĐHQGHN',
+      }),
+    },
+    admin.token
+  );
+  assert.equal(toGraduated.status, 200);
+  assert.equal(toGraduated.json.current.study_status, 'graduated');
+  assert.equal(toGraduated.json.current.is_completed, 1);
+  assert.equal(toGraduated.json.current.graduation_year, 2026);
+
+  // 5. Undo back to exact previous state
+  const undoRes = await reqJson(
+    `/api/phd-students/${first.id}/status`,
+    { method: 'PATCH', body: JSON.stringify(toDefended.json.previous) },
+    admin.token
+  );
+  assert.equal(undoRes.status, 200);
+  assert.equal(undoRes.json.current.study_status, first.study_status);
+  assert.equal(undoRes.json.current.is_completed, Number(first.is_completed || 0));
+
+  // 6. Bulk status update on 2 PhDs -> auto syncs is_completed=1 for graduated
+  const bulkRes = await reqJson(
+    '/api/phd-students/bulk-status',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        ids: [first.id, second.id],
+        study_status: 'graduated',
+        graduation_year: 2025,
+        study_status_detail: 'Rà soát hàng loạt khóa cũ',
+      }),
+    },
+    admin.token
+  );
+  assert.equal(bulkRes.status, 200);
+  assert.equal(bulkRes.json.updated, 2);
+  assert.equal(bulkRes.json.is_completed, 1);
+
+  const checkFirst = await reqJson(`/api/phd-students/${first.id}`, {}, admin.token);
+  assert.equal(checkFirst.json.study_status, 'graduated');
+  assert.equal(Number(checkFirst.json.is_completed), 1);
+});

@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Copy,
+  Edit3,
   ExternalLink,
   FileText,
   Link as LinkIcon,
@@ -40,6 +41,7 @@ import type {
   TrainingChangeItem,
 } from '../../shared/types';
 import type { AppCatalogs } from '../App';
+import { QuickStatusModal } from '../components/QuickStatusModal';
 import { apiFetch, downloadBlob, getDocumentViewUrl } from '../shared/api';
 import { computePhdLifecycleStage, copyValue, formatDateVN, PHD_LIFECYCLE_STAGES } from '../shared/format';
 import {
@@ -143,6 +145,7 @@ export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: Ap
   const [scientists, setScientists] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [quickStatusOpen, setQuickStatusOpen] = useState(false);
 
   // Confirm delete state (replaces browser confirm)
   const [confirmState, setConfirmState] = useState<{
@@ -576,7 +579,16 @@ export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: Ap
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {isStaff && (
+            <Button
+              variant="secondary"
+              leadingIcon={<Edit3 size={14} />}
+              onClick={() => setQuickStatusOpen(true)}
+            >
+              Đổi trạng thái
+            </Button>
+          )}
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>
               <Button variant="secondary" leadingIcon={<FileText size={14} />}>
@@ -1835,6 +1847,15 @@ export function PhdDetailPage({ user, catalogs }: { user: AuthUser; catalogs: Ap
         confirmLabel="Xóa"
         onConfirm={confirmState.action}
       />
+
+      {isStaff && (
+        <QuickStatusModal
+          open={quickStatusOpen}
+          onOpenChange={setQuickStatusOpen}
+          target={phd}
+          onUpdated={loadData}
+        />
+      )}
     </div>
   );
 }

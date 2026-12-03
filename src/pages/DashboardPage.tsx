@@ -1,28 +1,30 @@
-import { ArrowUpRight, Download, Lock, Plus } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ArrowUpRight, Download, Edit3, Lock, Plus } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { AuthUser } from '../../shared/types';
+import { QuickStatusModal, type QuickStatusTarget } from '../components/QuickStatusModal';
 import { apiFetch, downloadBlob, getCachedApi } from '../shared/api';
 import { formatDateVN } from '../shared/format';
 import { Button, MetricStrip, PageTop, Panel, SegmentedControl, Skeleton } from '../shared/ui';
 
 type AlertFilter = 'upcoming' | 'overdue' | 'ir_due';
 
-export function DashboardPage({ user: _user }: { user: AuthUser }) {
+export function DashboardPage({ user }: { user: AuthUser }) {
   const navigate = useNavigate();
+  const isStaff = user.role === 'admin' || user.role === 'staff';
   const initialCached = getCachedApi<any>('/api/dashboard/summary');
   const [data, setData] = useState<any>(initialCached);
   const [loading, setLoading] = useState(!initialCached);
   const [alertTab, setAlertTab] = useState<AlertFilter>('upcoming');
   const [showAllAlerts, setShowAllAlerts] = useState(false);
   const [showAllFaculties, setShowAllFaculties] = useState(false);
+  const [quickTarget, setQuickTarget] = useState<QuickStatusTarget | null>(null);
 
-  useEffect(() => {
+  const loadSummary = useCallback((signal?: AbortSignal) => {
     const cached = getCachedApi<any>('/api/dashboard/summary');
     if (!cached) setLoading(true);
-    const controller = new AbortController();
-    apiFetch('/api/dashboard/summary', { signal: controller.signal })
+    return apiFetch('/api/dashboard/summary', { signal })
       .then((res) => {
         setData(res);
         const list = (res?.deadlineAlerts || []) as any[];
@@ -34,9 +36,16 @@ export function DashboardPage({ user: _user }: { user: AuthUser }) {
       .catch((err) => {
         if (err?.name !== 'AbortError') toast.error(err.message);
       })
-      .finally(() => setLoading(false));
-    return () => controller.abort();
+      .finally(() => {
+        if (!signal?.aborted) setLoading(false);
+      });
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadSummary(controller.signal);
+    return () => controller.abort();
+  }, [loadSummary]);
 
   if (loading) {
     return (
@@ -197,13 +206,14 @@ export function DashboardPage({ user: _user }: { user: AuthUser }) {
                   <th className="px-4 sm:px-5 py-2.5">Nghiên cứu sinh</th>
                   <th className="hidden sm:table-cell px-3 py-2.5">Mốc hạn</th>
                   <th className="px-3 py-2.5">Ngày hạn</th>
-                  <th className="px-4 sm:px-5 py-2.5 text-right">Trạng thái</th>
+                  <th className="px-3 py-2.5 text-right">Trạng thái</th>
+                  {isStaff && <th className="px-3 sm:px-4 py-2.5 text-right">Thao tác</th>}
                 </tr>
               </thead>
               <tbody>
                 {visibleAlerts.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="px-5 py-10 text-center text-xs text-slate-500">
+                    <td colSpan={isStaff ? 5 : 4} className="px-5 py-10 text-center text-xs text-slate-500">
                       Không có hồ sơ trong nhóm này.
                     </td>
                   </tr>
@@ -234,7 +244,7 @@ export function DashboardPage({ user: _user }: { user: AuthUser }) {
                       <td className="px-3 py-2.5 mono text-xs text-slate-700 whitespace-nowrap">
                         {formatDateVN(a.date)}
                       </td>
-                      <td className="px-4 sm:px-5 py-2.5 text-right whitespace-nowrap">
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap">
                         <span
                           className={`tabular text-xs font-semibold ${
                             a.level === 'overdue'
@@ -247,6 +257,35 @@ export function DashboardPage({ user: _user }: { user: AuthUser }) {
                           {a.label}
                         </span>
                       </td>
+                      {isStaff && (
+                        <td className="px-3 sm:px-4 py-2.5 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setQuickTarget({
+                                id: Number(a.phdId),
+                                phd_code: a.phdCode,
+                                full_name: a.fullName,
+                                study_status: a.studyStatus || 'studying',
+                                defense_date: a.defenseDate || '',
+                                graduation_year: a.graduationYear ?? null,
+                                degree_award_decision_no: a.degreeAwardDecisionNo || '',
+                                diploma_signed_date: a.diplomaSignedDate || '',
+                                standard_deadline: a.standardDeadline || '',
+                                study_status_detail: a.studyStatusDetail || '',
+                                revision: a.revision,
+                              });
+                            }}
+                            className="h-7 px-2 rounded border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-xs font-medium text-slate-700 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            title="Cập nhật nhanh trạng thái NCS"
+                            aria-label={`Cập nhật trạng thái ${a.fullName}`}
+                          >
+                            <Edit3 size={11} className="text-[#034ea1]" />
+                            <span className="hidden md:inline">Cập nhật</span>
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   ))
                 )}
@@ -349,6 +388,13 @@ export function DashboardPage({ user: _user }: { user: AuthUser }) {
           )}
         </div>
       </div>
+
+      <QuickStatusModal
+        open={Boolean(quickTarget)}
+        onOpenChange={(o) => !o && setQuickTarget(null)}
+        target={quickTarget}
+        onUpdated={() => loadSummary()}
+      />
     </div>
   );
 }

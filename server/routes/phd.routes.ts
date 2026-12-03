@@ -5,9 +5,10 @@ import {
   computeDeadlinesCountdown,
   evaluatePhdPublications,
   evaluateScientistResearchCapacity,
+  STUDY_STATUS_LABELS,
 } from '../../shared/regulation3638';
 import type { AuthUser, StudyStatus } from '../../shared/types';
-import { db, queryInChunks } from '../db';
+import { db, executeBatch, queryInChunks } from '../db';
 import { authenticateToken, isAdminOrStaff, requireRoles } from '../middlewares/auth';
 import { recordAudit } from '../services/audit';
 import { createNotification } from '../services/email';
@@ -464,6 +465,191 @@ phdRouter.post('/api/phd-students', authenticateToken, requireRoles('admin', 'st
     }
     throw err;
   }
+});
+
+const VALID_STUDY_STATUSES = new Set<StudyStatus>([
+  'studying',
+  'extended',
+  'deferred',
+  'ready_defense',
+  'defended',
+  'graduated',
+  'withdrawn',
+  'transferred',
+]);
+
+const COMPLETED_STUDY_STATUSES = new Set<StudyStatus>(['graduated', 'withdrawn', 'transferred']);
+
+phdRouter.post('/api/phd-students/bulk-status', authenticateToken, requireRoles('admin', 'staff'), async (req: AuthedRequest, res) => {
+  const body = req.body || {};
+  const rawIds = Array.isArray(body.ids) ? body.ids : [];
+  const ids: number[] = Array.from(
+    new Set<number>(rawIds.map((x: any) => Number(x)).filter((n: number) => Number.isInteger(n) && n > 0))
+  );
+  if (ids.length === 0) {
+    return res.status(400).json({ error: 'Vui lòng chọn ít nhất 1 Nghiên cứu sinh.' });
+  }
+  if (ids.length > 200) {
+    return res.status(400).json({ error: 'Chỉ hỗ trợ cập nhật tối đa 200 hồ sơ trong một lượt.' });
+  }
+
+  const nextStatus = String(body.study_status || '').trim() as StudyStatus;
+  if (!VALID_STUDY_STATUSES.has(nextStatus)) {
+    return res.status(400).json({ error: 'Trạng thái học tập không hợp lệ.' });
+  }
+
+  const existingRows = await queryInChunks<any>(ids, (ph, chunk) => ({
+    sql: `SELECT id, phd_code, full_name, study_status, is_completed FROM phd_students WHERE id IN (${ph})`,
+    args: chunk,
+  }));
+  if (existingRows.length === 0) {
+    return res.status(404).json({ error: 'Không tìm thấy hồ sơ NCS nào khớp danh sách chọn.' });
+  }
+
+  const isCompleted = COMPLETED_STUDY_STATUSES.has(nextStatus) ? 1 : 0;
+  const defenseDate = typeof body.defense_date === 'string' && body.defense_date.trim() ? body.defense_date.trim() : null;
+  const gradYear =
+    body.graduation_year !== undefined && body.graduation_year !== null && String(body.graduation_year).trim() !== ''
+      ? Number(body.graduation_year)
+      : null;
+  const statusDetail = typeof body.study_status_detail === 'string' && body.study_status_detail.trim() ? body.study_status_detail.trim() : null;
+
+  const statements = existingRows.map((row) => {
+    const sets: string[] = ['study_status = ?', 'is_completed = ?'];
+    const args: any[] = [nextStatus, isCompleted];
+    if (defenseDate !== null) {
+      sets.push('defense_date = ?');
+      args.push(defenseDate);
+    }
+    if (gradYear !== null && Number.isFinite(gradYear)) {
+      sets.push('graduation_year = ?');
+      args.push(gradYear);
+    }
+    if (statusDetail !== null) {
+      sets.push('study_status_detail = ?');
+      args.push(statusDetail);
+    }
+    sets.push("updated_at = datetime('now', '+7 hours')");
+    sets.push('revision = COALESCE(revision, 1) + 1');
+    args.push(Number(row.id));
+    return { sql: `UPDATE phd_students SET ${sets.join(', ')} WHERE id = ?`, args };
+  });
+
+  await executeBatch(statements, 'write');
+
+  const label = STUDY_STATUS_LABELS[nextStatus] || nextStatus;
+  await recordAudit(
+    req.user,
+    'bulk_status_update',
+    'phd_student',
+    existingRows.map((r) => r.id).join(','),
+    `Cập nhật hàng loạt ${existingRows.length} NCS sang trạng thái "${label}"`,
+    { count: existingRows.length, codes: existingRows.slice(0, 20).map((r) => r.phd_code) },
+    { study_status: nextStatus, is_completed: isCompleted, defense_date: defenseDate, graduation_year: gradYear, study_status_detail: statusDetail }
+  );
+
+  res.json({ updated: existingRows.length, study_status: nextStatus, is_completed: isCompleted });
+});
+
+phdRouter.patch('/api/phd-students/:id/status', authenticateToken, requireRoles('admin', 'staff'), async (req: AuthedRequest, res) => {
+  const phdId = Number(req.params.id);
+  if (!Number.isInteger(phdId) || phdId <= 0) {
+    return res.status(400).json({ error: 'Mã định danh hồ sơ NCS không hợp lệ.' });
+  }
+
+  const existing = (await db.execute({ sql: 'SELECT * FROM phd_students WHERE id = ?', args: [phdId] })).rows[0] as any;
+  if (!existing) return res.status(404).json({ error: 'Không tìm thấy hồ sơ NCS.' });
+
+  const body = req.body || {};
+  if (body.expectedRevision !== undefined && Number(body.expectedRevision) !== Number(existing.revision || 1)) {
+    return res.status(409).json({ error: 'Hồ sơ NCS vừa được chuyên viên khác cập nhật. Vui lòng tải lại trước khi lưu.' });
+  }
+
+  const nextStatus = String(body.study_status || '').trim() as StudyStatus;
+  if (!VALID_STUDY_STATUSES.has(nextStatus)) {
+    return res.status(400).json({ error: 'Trạng thái học tập không hợp lệ.' });
+  }
+
+  const nextCompleted =
+    body.is_completed !== undefined ? (body.is_completed ? 1 : 0) : COMPLETED_STUDY_STATUSES.has(nextStatus) ? 1 : 0;
+
+  const previous = {
+    study_status: existing.study_status,
+    is_completed: Number(existing.is_completed || 0),
+    defense_date: existing.defense_date || '',
+    graduation_year: existing.graduation_year ? Number(existing.graduation_year) : null,
+    degree_award_decision_no: existing.degree_award_decision_no || '',
+    diploma_signed_date: existing.diploma_signed_date || '',
+    standard_deadline: existing.standard_deadline || '',
+    study_status_detail: existing.study_status_detail || '',
+  };
+
+  const nextFields: Record<string, any> = {
+    study_status: nextStatus,
+    is_completed: nextCompleted,
+  };
+
+  if (body.defense_date !== undefined) {
+    nextFields.defense_date = body.defense_date === null ? '' : String(body.defense_date).trim();
+  }
+  if (body.graduation_year !== undefined) {
+    nextFields.graduation_year =
+      body.graduation_year === '' || body.graduation_year === null ? null : Number(body.graduation_year);
+  }
+  if (body.degree_award_decision_no !== undefined) {
+    nextFields.degree_award_decision_no = body.degree_award_decision_no === null ? '' : String(body.degree_award_decision_no).trim();
+  }
+  if (body.diploma_signed_date !== undefined) {
+    nextFields.diploma_signed_date = body.diploma_signed_date === null ? '' : String(body.diploma_signed_date).trim();
+  }
+  if (body.standard_deadline !== undefined) {
+    nextFields.standard_deadline = body.standard_deadline === null ? '' : String(body.standard_deadline).trim();
+  }
+  if (body.study_status_detail !== undefined) {
+    nextFields.study_status_detail = body.study_status_detail === null ? '' : String(body.study_status_detail).trim();
+  }
+
+  const entries = Object.entries(nextFields);
+  const sets = entries.map(([k]) => `${k} = ?`);
+  sets.push("updated_at = datetime('now', '+7 hours')");
+  sets.push('revision = COALESCE(revision, 1) + 1');
+
+  await db.execute({
+    sql: `UPDATE phd_students SET ${sets.join(', ')} WHERE id = ?`,
+    args: [...entries.map(([, v]) => v), phdId],
+  });
+
+  const updatedRow = (await db.execute({ sql: 'SELECT * FROM phd_students WHERE id = ?', args: [phdId] })).rows[0] as any;
+  const fromLabel = STUDY_STATUS_LABELS[existing.study_status as StudyStatus] || existing.study_status;
+  const toLabel = STUDY_STATUS_LABELS[nextStatus] || nextStatus;
+
+  await recordAudit(
+    req.user,
+    'quick_status_update',
+    'phd_student',
+    phdId,
+    `Cập nhật nhanh trạng thái NCS ${existing.full_name} (${existing.phd_code}): ${fromLabel} → ${toLabel}`,
+    previous,
+    nextFields
+  );
+
+  res.json({
+    id: phdId,
+    phd_code: existing.phd_code,
+    full_name: existing.full_name,
+    revision: Number(updatedRow?.revision || Number(existing.revision || 1) + 1),
+    previous,
+    current: {
+      study_status: updatedRow.study_status,
+      is_completed: Number(updatedRow.is_completed || 0),
+      defense_date: updatedRow.defense_date || '',
+      graduation_year: updatedRow.graduation_year ? Number(updatedRow.graduation_year) : null,
+      degree_award_decision_no: updatedRow.degree_award_decision_no || '',
+      diploma_signed_date: updatedRow.diploma_signed_date || '',
+      standard_deadline: updatedRow.standard_deadline || '',
+      study_status_detail: updatedRow.study_status_detail || '',
+    },
+  });
 });
 
 phdRouter.put('/api/phd-students/:id', authenticateToken, requireRoles('admin', 'staff'), async (req: AuthedRequest, res) => {
