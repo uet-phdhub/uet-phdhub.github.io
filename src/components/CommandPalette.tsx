@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   FileSpreadsheet,
   GraduationCap,
+  Inbox,
   LayoutDashboard,
   Search,
   Settings,
@@ -73,7 +74,7 @@ export function CommandPalette({
       to: string;
       label: string;
       keywords: string;
-      icon: 'dash' | 'ncs' | 'sci' | 'progress' | 'req' | 'pay' | 'excel' | 'profile' | 'me' | 'sup' | 'notif' | 'settings';
+      icon: 'dash' | 'ncs' | 'sci' | 'progress' | 'req' | 'pay' | 'excel' | 'inbox' | 'profile' | 'me' | 'sup' | 'notif' | 'settings';
     }> = [];
     if (isStaff) {
       list.push(
@@ -83,9 +84,11 @@ export function CommandPalette({
         { to: '/progress', label: 'Đợt báo cáo tiến độ', keywords: 'tien do dot bao cao nhac nop', icon: 'progress' },
         { to: '/requests', label: 'Phê duyệt yêu cầu điện tử', keywords: 'phe duyet yeu cau gia han bao luu', icon: 'req' },
         { to: '/payments', label: 'Thù lao, Đơn giá & Thuế TNCN', keywords: 'thu lao thanh toan don gia thue tncn', icon: 'pay' },
-        { to: '/reports', label: 'Báo cáo & Nhập/Xuất Excel', keywords: 'bao cao excel import export', icon: 'excel' }
+        { to: '/reports', label: 'Báo cáo & Nhập/Xuất Excel', keywords: 'bao cao excel import export', icon: 'excel' },
+        { to: '/notifications', label: 'Quản lý & Cài đặt Thông báo, Mẫu Email', keywords: 'quan ly cai dat thong bao mau email hang doi nhac han', icon: 'notif' }
       );
     }
+    list.push({ to: '/inbox', label: 'Hộp thư cá nhân', keywords: 'hop thu ca nhan inbox chua doc chuong', icon: 'inbox' });
     list.push({ to: '/profile', label: 'Hồ sơ cá nhân & Bảo mật', keywords: 'ho so ca nhan bao mat phien', icon: 'profile' });
     if (user.phd_student_id) {
       list.push({ to: '/me', label: 'Cổng Nghiên cứu sinh (/me)', keywords: 'cong nghien cuu sinh me', icon: 'me' });
@@ -93,7 +96,6 @@ export function CommandPalette({
     if (user.scientist_id) {
       list.push({ to: '/supervisor', label: 'Trang Cán bộ hướng dẫn', keywords: 'trang cbhd huong dan', icon: 'sup' });
     }
-    list.push({ to: '/notifications', label: 'Thông báo & Nhắc hạn', keywords: 'thong bao nhac han', icon: 'notif' });
     if (user.role === 'admin' || user.role === 'staff') {
       list.push({ to: '/settings', label: 'Quản trị & Quy chế 3638', keywords: 'quan tri cai dat quy che 3638', icon: 'settings' });
     }
@@ -145,6 +147,7 @@ export function CommandPalette({
     if (kind === 'req') return <CheckCircle2 size={14} />;
     if (kind === 'pay') return <Calculator size={14} />;
     if (kind === 'excel') return <FileSpreadsheet size={14} />;
+    if (kind === 'inbox') return <Inbox size={14} />;
     if (kind === 'profile') return <UserCircle size={14} />;
     if (kind === 'notif') return <Bell size={14} />;
     return <Settings size={14} />;

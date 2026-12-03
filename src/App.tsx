@@ -4,9 +4,9 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
   AlertTriangle,
   ArrowLeftRight,
-  Bell,
   CheckCircle2,
   ChevronDown,
+  Inbox,
   Loader2,
   LogOut,
   Menu,
@@ -29,6 +29,7 @@ import type {
 } from '../shared/types';
 import { CommandPalette } from './components/CommandPalette';
 import { AppErrorBoundary } from './components/ErrorBoundary';
+import { InboxPopover } from './components/InboxPopover';
 import { apiFetch, clearApiCache } from './shared/api';
 import { GOOGLE_CLIENT_ID } from './shared/config';
 import { Button, cn, Panel, Skeleton } from './shared/ui';
@@ -44,6 +45,7 @@ const loadProgressCycles = () => import('./pages/ProgressCyclesPage').then((m) =
 const loadRequests = () => import('./pages/RequestsPage').then((m) => ({ default: m.RequestsPage }));
 const loadPayments = () => import('./pages/PaymentsPage').then((m) => ({ default: m.PaymentsPage }));
 const loadReportsExcel = () => import('./pages/ReportsExcelPage').then((m) => ({ default: m.ReportsExcelPage }));
+const loadInbox = () => import('./pages/InboxPage').then((m) => ({ default: m.InboxPage }));
 const loadNotifications = () => import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage }));
 const loadSettings = () => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }));
 const loadSupervisorPortal = () => import('./pages/SupervisorPortalPage').then((m) => ({ default: m.SupervisorPortalPage }));
@@ -58,6 +60,7 @@ const ProgressCyclesPage = lazy(loadProgressCycles);
 const RequestsPage = lazy(loadRequests);
 const PaymentsPage = lazy(loadPayments);
 const ReportsExcelPage = lazy(loadReportsExcel);
+const InboxPage = lazy(loadInbox);
 const NotificationsPage = lazy(loadNotifications);
 const SettingsPage = lazy(loadSettings);
 const SupervisorPortalPage = lazy(loadSupervisorPortal);
@@ -77,6 +80,7 @@ function prefetchRoute(to: string) {
   else if (base === '/requests') loadRequests();
   else if (base === '/payments') loadPayments();
   else if (base === '/reports' || base === '/import') loadReportsExcel();
+  else if (base === '/inbox') loadInbox();
   else if (base === '/notifications') loadNotifications();
   else if (base === '/settings') loadSettings();
   else if (base === '/supervisor') loadSupervisorPortal();
@@ -229,7 +233,7 @@ function AuthenticatedShell({
             { to: '/supervisor', label: 'Trang CBHD', active: location.pathname === '/supervisor' },
             { to: '/ncs?view=supervisor', label: 'NCS hướng dẫn', active: location.pathname.startsWith('/ncs') },
             { to: '/requests', label: 'Phê duyệt', active: location.pathname.startsWith('/requests'), badge: pendingRequests },
-            { to: '/notifications', label: 'Thông báo', active: location.pathname.startsWith('/notifications') },
+            { to: '/inbox', label: 'Hộp thư', active: location.pathname.startsWith('/inbox'), badge: unreadCount },
           ]
         : [
             ...(user.phd_student_id
@@ -239,7 +243,7 @@ function AuthenticatedShell({
                 ]
               : []),
             { to: '/requests', label: 'Yêu cầu', active: location.pathname.startsWith('/requests') },
-            { to: '/notifications', label: 'Thông báo', active: location.pathname.startsWith('/notifications') },
+            { to: '/inbox', label: 'Hộp thư', active: location.pathname.startsWith('/inbox'), badge: unreadCount },
           ];
 
   const banner = catalogs.systemBanner;
@@ -295,17 +299,7 @@ function AuthenticatedShell({
               </button>
             )}
 
-            <Link
-              to="/notifications"
-              className="relative w-9 h-9 rounded-md hover:bg-white/15 inline-flex items-center justify-center text-white transition-colors"
-              title="Thông báo"
-              aria-label="Thông báo"
-            >
-              <Bell size={16} />
-              {unreadCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-400 ring-2 ring-[#075fc7]" />
-              )}
-            </Link>
+            <InboxPopover user={user} unreadCount={unreadCount} onUnreadChanged={onRefreshUnread} />
 
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>
@@ -411,6 +405,26 @@ function AuthenticatedShell({
                 </button>
               ))}
               <div className="pt-2 mt-2 border-t border-slate-200 space-y-1">
+                {isStaff && !isSupervisorView && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileNavOpen(false);
+                      navigate('/inbox');
+                    }}
+                    className="w-full px-3 py-2.5 rounded-md text-left text-[13px] text-slate-700 hover:bg-slate-100 font-medium flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Inbox size={15} className="text-slate-500" />
+                      <span>Hộp thư cá nhân</span>
+                    </span>
+                    {unreadCount > 0 && (
+                      <span className="tabular text-xs font-semibold px-1.5 py-0.2 rounded-full bg-[#eff5fc] text-[#034ea1]">
+                        {unreadCount}
+                      </span>
+                    )}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -519,7 +533,11 @@ function AuthenticatedShell({
               <Route path="/payments" element={isStaff ? <PaymentsPage user={user} /> : <Navigate to={defaultRoute} replace />} />
               <Route path="/reports" element={isStaff ? <ReportsExcelPage user={user} /> : <Navigate to={defaultRoute} replace />} />
               <Route path="/import" element={<Navigate to="/reports?tab=import" replace />} />
-              <Route path="/notifications" element={<NotificationsPage user={user} onUnreadChanged={onRefreshUnread} />} />
+              <Route path="/inbox" element={<InboxPage user={user} onUnreadChanged={onRefreshUnread} />} />
+              <Route
+                path="/notifications"
+                element={isStaff ? <NotificationsPage user={user} onUnreadChanged={onRefreshUnread} /> : <Navigate to="/inbox" replace />}
+              />
               <Route path="/settings" element={isStaff ? <SettingsPage catalogs={catalogs} onRefreshCatalogs={onRefreshCatalogs} /> : <Navigate to={defaultRoute} replace />} />
               <Route path="/supervisor" element={user.scientist_id ? <SupervisorPortalPage user={user} catalogs={catalogs} /> : <Navigate to={defaultRoute} replace />} />
               <Route path="*" element={<Navigate to={defaultRoute} replace />} />

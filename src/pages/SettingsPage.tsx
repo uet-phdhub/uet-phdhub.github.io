@@ -1,17 +1,17 @@
-import { Database, Download, LogOut, Plus, RefreshCw, Save, Send, ShieldAlert, Trash2 } from 'lucide-react';
+import { Database, Download, LogOut, Plus, RefreshCw, Save, ShieldAlert, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { DEFAULT_REGULATION_3638_CONFIG, PUBLICATION_TYPE_LABELS, STUDY_STATUS_LABELS } from '../../shared/regulation3638';
-import type { EmailTemplateItem, PublicationType, Regulation3638Config, StudyStatus, SystemBannerConfig } from '../../shared/types';
+import type { PublicationType, Regulation3638Config, StudyStatus, SystemBannerConfig } from '../../shared/types';
 import type { AppCatalogs } from '../App';
 import { apiFetch, downloadBlob } from '../shared/api';
 import { formatDateTimeVN, formatDateVN } from '../shared/format';
 import { Button, Drawer, Field, PageTop, Panel, SegmentedControl, StatusDot, Tag, UnderlineTabs } from '../shared/ui';
 
-type SettingsTab = 'regulation' | 'catalogs' | 'users' | 'templates' | 'system';
+type SettingsTab = 'regulation' | 'catalogs' | 'users' | 'system';
 
-const VALID_SETTINGS_TABS: readonly SettingsTab[] = ['regulation', 'catalogs', 'users', 'templates', 'system'];
+const VALID_SETTINGS_TABS: readonly SettingsTab[] = ['regulation', 'catalogs', 'users', 'system'];
 
 export function SettingsPage({
   catalogs,
@@ -30,6 +30,10 @@ export function SettingsPage({
   useEffect(() => {
     if (urlTab === 'fees') {
       navigate('/payments?tab=rates', { replace: true });
+      return;
+    }
+    if (urlTab === 'templates') {
+      navigate('/notifications?tab=templates', { replace: true });
       return;
     }
     if (urlTab && VALID_SETTINGS_TABS.includes(urlTab as SettingsTab)) {
@@ -69,10 +73,6 @@ export function SettingsPage({
   const [unlinkedView, setUnlinkedView] = useState<'phd' | 'scientist'>('phd');
   const [quickEmails, setQuickEmails] = useState<Record<string, string>>({});
   const [linkingKey, setLinkingKey] = useState<string | null>(null);
-
-  // Email Templates
-  const [templates, setTemplates] = useState<EmailTemplateItem[]>([]);
-  const [selectedTpl, setSelectedTpl] = useState<EmailTemplateItem | null>(null);
 
   // System Health, Audit Logs, Secret Logs, Backups, Orphans
   const [sysHealth, setSysHealth] = useState<any | null>(null);
@@ -118,14 +118,6 @@ export function SettingsPage({
       apiFetch<{ items: any[] }>('/api/scientists?listType=all').then((d) => setScientists(d.items || [])).catch(() => {});
       apiFetch<{ items: any[] }>('/api/settings/auth-events').then((d) => setAuthEvents(d.items || [])).catch(() => {});
       apiFetch<any>('/api/settings/users/unlinked').then((d) => setUnlinkedData(d)).catch(() => {});
-    } else if (tab === 'templates') {
-      apiFetch<{ items: EmailTemplateItem[] }>('/api/settings/email-templates')
-        .then((d) => {
-          const list = d.items || [];
-          setTemplates(list);
-          if (list[0] && !selectedTpl) setSelectedTpl(list[0]);
-        })
-        .catch(() => {});
     } else if (tab === 'system') {
       loadSystemTab();
     }
@@ -272,7 +264,6 @@ export function SettingsPage({
           { value: 'regulation', label: 'Quy chế & Khóa' },
           { value: 'catalogs', label: 'Khoa & Ngành' },
           { value: 'users', label: 'Tài khoản & Phiên' },
-          { value: 'templates', label: 'Mẫu Email' },
           { value: 'system', label: 'Nhật ký & Hệ thống' },
         ]}
       />
@@ -692,89 +683,7 @@ export function SettingsPage({
         </div>
       )}
 
-      {/* TAB 5: EMAIL TEMPLATES */}
-      {tab === 'templates' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <Panel className="lg:col-span-4 divide-y divide-slate-100 overflow-hidden">
-            {templates.map((t) => (
-              <button
-                key={t.code}
-                type="button"
-                onClick={() => setSelectedTpl(t)}
-                className={`w-full px-4 py-3 text-left text-xs cursor-pointer ${
-                  selectedTpl?.code === t.code ? 'bg-[#eff5fc]/80' : 'hover:bg-slate-50'
-                }`}
-              >
-                <div className="font-semibold text-slate-900">{t.name}</div>
-                <div className="mono text-[11px] text-slate-400 mt-0.5">{t.code}</div>
-              </button>
-            ))}
-          </Panel>
-
-          <Panel className="lg:col-span-8 p-5 space-y-4">
-            {selectedTpl ? (
-              <>
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-display text-sm font-semibold text-slate-900">{selectedTpl.name}</h3>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    leadingIcon={<Send size={12} />}
-                    onClick={async () => {
-                      const res = await apiFetch(`/api/settings/email-templates/${selectedTpl.code}/test`, { method: 'POST' });
-                      toast.success(`Đã gửi bản thử tới ${res.sentTo}.`);
-                    }}
-                  >
-                    Gửi thử cho tôi
-                  </Button>
-                </div>
-                <Field label="Tiêu đề (biến: {{full_name}}, {{phd_code}}, {{deadline}}, {{days_label}})">
-                  <input
-                    value={selectedTpl.subject_template}
-                    onChange={(e) => setSelectedTpl({ ...selectedTpl, subject_template: e.target.value })}
-                  />
-                </Field>
-                <Field label="Nội dung">
-                  <textarea
-                    rows={5}
-                    value={selectedTpl.body_template}
-                    onChange={(e) => setSelectedTpl({ ...selectedTpl, body_template: e.target.value })}
-                  />
-                </Field>
-                <div className="flex items-center justify-between">
-                  <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(selectedTpl.active)}
-                      onChange={(e) => setSelectedTpl({ ...selectedTpl, active: e.target.checked ? 1 : 0 })}
-                    />
-                    Kích hoạt mẫu này
-                  </label>
-                  <Button
-                    variant="primary"
-                    leadingIcon={<Save size={13} />}
-                    onClick={async () => {
-                      await apiFetch(`/api/settings/email-templates/${selectedTpl.code}`, {
-                        method: 'PUT',
-                        body: JSON.stringify(selectedTpl),
-                      });
-                      const d = await apiFetch<{ items: EmailTemplateItem[] }>('/api/settings/email-templates');
-                      setTemplates(d.items || []);
-                      toast.success('Đã lưu mẫu email.');
-                    }}
-                  >
-                    Lưu mẫu
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <div className="text-xs text-slate-400">Chọn một mẫu email bên trái.</div>
-            )}
-          </Panel>
-        </div>
-      )}
-
-      {/* TAB 6: SYSTEM HEALTH, MAINTENANCE, BACKUP, AUDIT DIFF & SECRET LOGS */}
+      {/* TAB 4: SYSTEM HEALTH, MAINTENANCE, BACKUP, AUDIT DIFF & SECRET LOGS */}
       {tab === 'system' && (
         <div className="space-y-5">
           {/* System Health KPIs */}
