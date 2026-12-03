@@ -13,7 +13,13 @@ export function parseEmailAddress(value: string | undefined) {
 export function getActiveEmailProvider(): string {
   return String(
     process.env.EMAIL_PROVIDER ||
-      (process.env.BREVO_API_KEY ? 'brevo' : process.env.RESEND_API_KEY ? 'resend' : 'none')
+      (process.env.GAS_EMAIL_URL
+        ? 'gas'
+        : process.env.BREVO_API_KEY
+          ? 'brevo'
+          : process.env.RESEND_API_KEY
+            ? 'resend'
+            : 'none')
   )
     .trim()
     .toLowerCase();
@@ -128,7 +134,8 @@ export async function sendNotificationEmail(
 ): Promise<'sent' | 'queued' | 'failed' | 'auth_error'> {
   const provider = getActiveEmailProvider();
   const from = process.env.EMAIL_FROM || process.env.NOTIFICATION_EMAIL_FROM;
-  if (!from || provider === 'none' || !notificationId) return 'queued';
+  if (provider === 'none' || !notificationId) return 'queued';
+  if (provider !== 'gas' && !from) return 'queued';
   if ((await emailSentTodayCount()) >= emailDailySendCap()) return 'queued';
 
   const redirectTo = getEmailRedirectTo();
@@ -142,8 +149,57 @@ export async function sendNotificationEmail(
   let isAuthError = false;
   try {
     let response: Response;
+    let msgId: string | null = null;
 
-    if (provider === 'brevo') {
+    if (provider === 'gas') {
+      const gasUrl = String(process.env.GAS_EMAIL_URL || '').trim();
+      const gasSecret = String(process.env.GAS_EMAIL_SECRET || '').trim();
+      if (!gasUrl || !gasSecret) return 'queued';
+      const senderInfo = parseEmailAddress(from);
+      response = await fetch(gasUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        redirect: 'follow',
+        signal: AbortSignal.timeout(20_000),
+        body: JSON.stringify({
+          secret: gasSecret,
+          to: targetEmail,
+          subject: effectiveSubject,
+          body: effectiveText,
+          senderName: senderInfo.name || 'UET PhDHub - Phòng CTSV',
+          replyTo: senderInfo.email && senderInfo.email.includes('@') ? senderInfo.email : undefined,
+        }),
+      });
+
+      const text = await response.text();
+      if (/^\s*<!doctype|^\s*<html/i.test(text)) {
+        isAuthError = true;
+        throw new Error('Google Apps Script trả về trang HTML — cần chọn "Who has access: Anyone" khi Deploy Web App.');
+      }
+      let parsed: any = null;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        throw new Error(`Phản hồi không hợp lệ từ Google Apps Script (HTTP ${response.status}): ${text.slice(0, 300)}`);
+      }
+      if (!response.ok || !parsed?.ok) {
+        if (parsed?.code === 'quota_exceeded') {
+          await db.execute({
+            sql: `UPDATE notifications SET error = ?, provider = ?, last_attempt_at = datetime('now', '+7 hours') WHERE id = ?`,
+            args: ['Đã hết hạn mức gửi email trong ngày của Google MailApp; giữ trong hàng đợi.', provider, notificationId],
+          });
+          return 'queued';
+        }
+        if (parsed?.code === 'unauthorized' || response.status === 401 || response.status === 403) {
+          isAuthError = true;
+        }
+        throw new Error(String(parsed?.error || text).slice(0, 1000));
+      }
+      msgId = parsed.messageId || `gas-${Date.now()}`;
+    } else if (provider === 'brevo') {
       const apiKey = process.env.BREVO_API_KEY;
       if (!apiKey) return 'queued';
       response = await fetch('https://api.brevo.com/v3/smtp/email', {
@@ -153,6 +209,7 @@ export async function sendNotificationEmail(
           'Content-Type': 'application/json',
           Accept: 'application/json',
         },
+        signal: AbortSignal.timeout(20_000),
         body: JSON.stringify({
           sender: parseEmailAddress(from),
           to: [parseEmailAddress(targetEmail)],
@@ -160,6 +217,24 @@ export async function sendNotificationEmail(
           textContent: effectiveText,
         }),
       });
+
+      const text = await response.text();
+      if (response.status === 429) {
+        await db.execute({
+          sql: `UPDATE notifications SET error = ?, provider = ?, last_attempt_at = datetime('now', '+7 hours') WHERE id = ?`,
+          args: ['Vượt tốc độ gửi của provider; giữ trong hàng đợi.', provider, notificationId],
+        });
+        return 'queued';
+      }
+      if (response.status === 401 || response.status === 403) {
+        isAuthError = true;
+        throw new Error(text.slice(0, 1000));
+      }
+      if (!response.ok) throw new Error(text.slice(0, 1000));
+      try {
+        const parsed = JSON.parse(text);
+        msgId = parsed.messageId || parsed.id || null;
+      } catch {}
     } else if (provider === 'resend') {
       const apiKey = process.env.RESEND_API_KEY;
       if (!apiKey) return 'queued';
@@ -169,6 +244,7 @@ export async function sendNotificationEmail(
           Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
         },
+        signal: AbortSignal.timeout(20_000),
         body: JSON.stringify({
           from,
           to: [targetEmail],
@@ -176,29 +252,27 @@ export async function sendNotificationEmail(
           text: effectiveText,
         }),
       });
+
+      const text = await response.text();
+      if (response.status === 429) {
+        await db.execute({
+          sql: `UPDATE notifications SET error = ?, provider = ?, last_attempt_at = datetime('now', '+7 hours') WHERE id = ?`,
+          args: ['Vượt tốc độ gửi của provider; giữ trong hàng đợi.', provider, notificationId],
+        });
+        return 'queued';
+      }
+      if (response.status === 401 || response.status === 403) {
+        isAuthError = true;
+        throw new Error(text.slice(0, 1000));
+      }
+      if (!response.ok) throw new Error(text.slice(0, 1000));
+      try {
+        const parsed = JSON.parse(text);
+        msgId = parsed.messageId || parsed.id || null;
+      } catch {}
     } else {
       return 'queued';
     }
-
-    const text = await response.text();
-    if (response.status === 429) {
-      await db.execute({
-        sql: `UPDATE notifications SET error = ?, provider = ?, last_attempt_at = datetime('now', '+7 hours') WHERE id = ?`,
-        args: ['Vượt tốc độ gửi của provider; giữ trong hàng đợi.', provider, notificationId],
-      });
-      return 'queued';
-    }
-    if (response.status === 401 || response.status === 403) {
-      isAuthError = true;
-      throw new Error(text.slice(0, 1000));
-    }
-    if (!response.ok) throw new Error(text.slice(0, 1000));
-
-    let msgId: string | null = null;
-    try {
-      const parsed = JSON.parse(text);
-      msgId = parsed.messageId || parsed.id || null;
-    } catch {}
 
     await db.execute({
       sql: `UPDATE notifications
@@ -290,7 +364,7 @@ export async function sendQueuedNotificationBatch(options: { requestedLimit?: nu
     remaining_today: Math.max(0, remainingToday - sent),
     provider,
     ...(abortedByAuthError
-      ? { message: 'Dừng xả hàng đợi do lỗi xác thực/IP từ cổng email (HTTP 401/403). Kiểm tra cấu hình Brevo.' }
+      ? { message: 'Dừng xả hàng đợi do lỗi xác thực/quyền truy cập cổng email. Kiểm tra lại cấu hình GAS/Brevo/Resend.' }
       : {}),
   };
 }

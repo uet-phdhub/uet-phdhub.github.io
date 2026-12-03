@@ -283,3 +283,127 @@ test('v2.4.1 Email safety: EMAIL_REDIRECT_TO, EMAIL_AUTO_DRAIN & clear-queue end
     else process.env.EMAIL_AUTO_DRAIN = prevAutoDrain;
   }
 });
+
+test('v2.4.2 Google Apps Script Relay (provider=gas) handles 302 redirect, EMAIL_REDIRECT_TO & auth error fail-fast', async () => {
+  const received: any[] = [];
+  let mode: 'ok' | 'unauth' | 'html' = 'ok';
+  let gasServer: Server | null = null;
+  let gasUrl = '';
+
+  await new Promise<void>((resolve) => {
+    gasServer = http.createServer((req, res) => {
+      if (req.method === 'POST' && req.url === '/exec') {
+        const chunks: Buffer[] = [];
+        req.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+        req.on('end', () => {
+          received.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+          // Simulate Google Apps Script 302 redirect to echo endpoint
+          res.writeHead(302, { Location: '/echo' });
+          res.end();
+        });
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/echo') {
+        if (mode === 'html') {
+          res.writeHead(200, { 'Content-Type': 'text/html' });
+          res.end('<!DOCTYPE html><html><body>Google Sign-in</body></html>');
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        if (mode === 'unauth') {
+          res.end(JSON.stringify({ ok: false, code: 'unauthorized', error: 'Sai GAS_EMAIL_SECRET.' }));
+        } else {
+          res.end(JSON.stringify({ ok: true, messageId: 'gas-test-123', remainingQuota: 1499 }));
+        }
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    gasServer.listen(0, '127.0.0.1', () => {
+      const addr = gasServer!.address() as any;
+      gasUrl = `http://127.0.0.1:${addr.port}/exec`;
+      resolve();
+    });
+  });
+
+  const savedEnv = {
+    EMAIL_PROVIDER: process.env.EMAIL_PROVIDER,
+    GAS_EMAIL_URL: process.env.GAS_EMAIL_URL,
+    GAS_EMAIL_SECRET: process.env.GAS_EMAIL_SECRET,
+    EMAIL_FROM: process.env.EMAIL_FROM,
+    EMAIL_REDIRECT_TO: process.env.EMAIL_REDIRECT_TO,
+    EMAIL_SEND_IMMEDIATE: process.env.EMAIL_SEND_IMMEDIATE,
+  };
+
+  try {
+    process.env.EMAIL_PROVIDER = 'gas';
+    process.env.GAS_EMAIL_URL = gasUrl;
+    process.env.GAS_EMAIL_SECRET = 'super-secret-gas-key-123456';
+    process.env.EMAIL_FROM = 'UET PhDHub - Phòng CTSV <tuyenkv@vnu.edu.vn>';
+    process.env.EMAIL_REDIRECT_TO = 'sandbox.admin@vnu.edu.vn';
+    process.env.EMAIL_SEND_IMMEDIATE = 'false';
+
+    const admin = await devLogin('ctsv.admin@vnu.edu.vn');
+    await reqJson('/api/notifications/clear-queue', { method: 'POST' }, admin.token);
+
+    // 1. Successful GAS delivery via 302 redirect + EMAIL_REDIRECT_TO rewrite
+    const send1 = await reqJson(
+      '/api/notifications/send',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          targetGroup: 'custom',
+          emails: ['real.student@vnu.edu.vn'],
+          subject: 'Nhắc tiến độ HK1',
+          body: 'Nội dung thử nghiệm GAS',
+          delivery_mode: 'website_and_email',
+        }),
+      },
+      admin.token
+    );
+    assert.equal(send1.status, 200);
+
+    const drain1 = await reqJson('/api/notifications/process-queue', { method: 'POST' }, admin.token);
+    assert.equal(drain1.status, 200);
+    assert.equal(drain1.json.provider, 'gas');
+    assert.equal(drain1.json.sent, 1);
+    assert.equal(drain1.json.failed, 0);
+    assert.equal(received.length, 1);
+    assert.equal(received[0].secret, 'super-secret-gas-key-123456');
+    assert.equal(received[0].to, 'sandbox.admin@vnu.edu.vn');
+    assert.ok(received[0].subject.includes('[TEST → real.student@vnu.edu.vn]'));
+    assert.equal(received[0].senderName, 'UET PhDHub - Phòng CTSV');
+
+    // 2. HTML sign-in page (wrong Web App access permission) triggers fail-fast auth_error
+    mode = 'html';
+    await reqJson(
+      '/api/notifications/send',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          targetGroup: 'custom',
+          emails: ['a@vnu.edu.vn', 'b@vnu.edu.vn'],
+          subject: 'Test fail-fast',
+          body: 'Body',
+          delivery_mode: 'website_and_email',
+        }),
+      },
+      admin.token
+    );
+    const drain2 = await reqJson('/api/notifications/process-queue', { method: 'POST' }, admin.token);
+    assert.equal(drain2.status, 200);
+    assert.equal(drain2.json.failed, 1, 'Expected fail-fast to stop after first auth/HTML error');
+    assert.equal(drain2.json.skipped, 1, 'Expected second queued email skipped instead of failing');
+    await reqJson('/api/notifications/clear-queue', { method: 'POST' }, admin.token);
+  } finally {
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    if (gasServer) {
+      gasServer.closeAllConnections?.();
+      await new Promise<void>((resolve) => gasServer!.close(() => resolve()));
+    }
+  }
+});
