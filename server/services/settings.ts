@@ -1,11 +1,13 @@
-import { calculatePublicationPoint, mergeRegulationConfig } from '../../shared/regulation3638';
-import type { Regulation3638Config, SystemBannerConfig } from '../../shared/types';
+import { calculatePublicationPoint, getVietnamTodayIso, mergeRegulationConfig } from '../../shared/regulation3638';
+import type { Regulation3638Config, ReminderFrequency, ReminderScheduleConfig, SystemBannerConfig } from '../../shared/types';
 import { db, executeBatch } from '../db';
 
 let cachedConfig: Regulation3638Config | null = null;
 let cacheLoadedAt = 0;
 let cachedBanner: SystemBannerConfig | null = null;
 let bannerLoadedAt = 0;
+let cachedReminderSchedule: ReminderScheduleConfig | null = null;
+let reminderLoadedAt = 0;
 let cachedCatalogs: { data: any; loadedAt: number } | null = null;
 const CACHE_TTL_MS = 10_000;
 const CATALOGS_CACHE_TTL_MS = 60_000;
@@ -15,6 +17,8 @@ export function clearRegulationConfigCache() {
   cacheLoadedAt = 0;
   cachedBanner = null;
   bannerLoadedAt = 0;
+  cachedReminderSchedule = null;
+  reminderLoadedAt = 0;
   cachedCatalogs = null;
 }
 
@@ -193,6 +197,86 @@ export async function saveSystemBannerConfig(patch: Partial<SystemBannerConfig>)
   bannerLoadedAt = Date.now();
   cachedCatalogs = null;
   return next;
+}
+
+export const DEFAULT_REMINDER_SCHEDULE: ReminderScheduleConfig = {
+  frequency: 'manual',
+  staffDigestMode: true,
+  irFrequency: 'weekly',
+  skipOverdueOlderThanDays: 365,
+  notifyPhdAndSupervisors: true,
+  autoDrainQueue: false,
+};
+
+const VALID_FREQUENCIES = new Set<ReminderFrequency>(['manual', 'weekly_monday', 'monthly_first', 'weekdays']);
+
+function normalizeReminderSchedule(raw: any): ReminderScheduleConfig {
+  const freq = VALID_FREQUENCIES.has(raw?.frequency) ? (raw.frequency as ReminderFrequency) : DEFAULT_REMINDER_SCHEDULE.frequency;
+  const skipDaysRaw = Number(raw?.skipOverdueOlderThanDays);
+  const skipDays = Number.isFinite(skipDaysRaw) && skipDaysRaw >= 0 ? Math.min(Math.floor(skipDaysRaw), 3650) : DEFAULT_REMINDER_SCHEDULE.skipOverdueOlderThanDays;
+  return {
+    frequency: freq,
+    staffDigestMode: raw?.staffDigestMode !== undefined ? Boolean(raw.staffDigestMode) : DEFAULT_REMINDER_SCHEDULE.staffDigestMode,
+    irFrequency: raw?.irFrequency === 'monthly' ? 'monthly' : 'weekly',
+    skipOverdueOlderThanDays: skipDays,
+    notifyPhdAndSupervisors:
+      raw?.notifyPhdAndSupervisors !== undefined ? Boolean(raw.notifyPhdAndSupervisors) : DEFAULT_REMINDER_SCHEDULE.notifyPhdAndSupervisors,
+    autoDrainQueue: raw?.autoDrainQueue !== undefined ? Boolean(raw.autoDrainQueue) : DEFAULT_REMINDER_SCHEDULE.autoDrainQueue,
+  };
+}
+
+export async function getReminderScheduleConfig(forceRefresh = false): Promise<ReminderScheduleConfig> {
+  if (!forceRefresh && cachedReminderSchedule && Date.now() - reminderLoadedAt < CACHE_TTL_MS) {
+    return cachedReminderSchedule;
+  }
+  try {
+    const row = (
+      await db.execute("SELECT value FROM settings WHERE key = 'reminder_schedule_config'")
+    ).rows[0] as { value?: string } | undefined;
+    if (row?.value) {
+      cachedReminderSchedule = normalizeReminderSchedule(JSON.parse(row.value));
+    } else {
+      cachedReminderSchedule = { ...DEFAULT_REMINDER_SCHEDULE };
+    }
+  } catch {
+    cachedReminderSchedule = { ...DEFAULT_REMINDER_SCHEDULE };
+  }
+  reminderLoadedAt = Date.now();
+  return cachedReminderSchedule;
+}
+
+export async function saveReminderScheduleConfig(patch: Partial<ReminderScheduleConfig>): Promise<ReminderScheduleConfig> {
+  const cur = await getReminderScheduleConfig(true);
+  const next = normalizeReminderSchedule({ ...cur, ...patch });
+  await db.execute({
+    sql: `INSERT INTO settings (key, value, updated_at)
+          VALUES ('reminder_schedule_config', ?, datetime('now', '+7 hours'))
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    args: [JSON.stringify(next)],
+  });
+  cachedReminderSchedule = next;
+  reminderLoadedAt = Date.now();
+  return next;
+}
+
+export function shouldRunAutoReminderToday(cfg: ReminderScheduleConfig, now: Date = new Date()): { run: boolean; reason: string } {
+  if (cfg.frequency === 'manual') {
+    return { run: false, reason: 'Lịch nhắc hạn tự động đang tắt (chế độ Thủ công).' };
+  }
+  const iso = getVietnamTodayIso(now);
+  const dt = new Date(`${iso}T00:00:00Z`);
+  const dow = dt.getUTCDay(); // 0=Sun, 1=Mon, ..., 6=Sat
+  const dom = dt.getUTCDate();
+  if (cfg.frequency === 'weekly_monday' && dow !== 1) {
+    return { run: false, reason: `Chỉ chạy tự động vào sáng Thứ 2 (hôm nay ${iso}).` };
+  }
+  if (cfg.frequency === 'monthly_first' && dom !== 1) {
+    return { run: false, reason: `Chỉ chạy tự động vào ngày mùng 1 hằng tháng (hôm nay ${iso}).` };
+  }
+  if (cfg.frequency === 'weekdays' && (dow === 0 || dow === 6)) {
+    return { run: false, reason: `Chỉ chạy tự động Thứ 2–Thứ 6 (hôm nay ${iso} là cuối tuần).` };
+  }
+  return { run: true, reason: 'Khớp lịch nhắc hạn tự động.' };
 }
 
 export async function renderEmailTemplate(

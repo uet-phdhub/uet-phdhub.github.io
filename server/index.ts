@@ -3,6 +3,7 @@ import { ALLOW_DEV_LOGIN, DEFAULT_JWT_SECRET, JWT_SECRET } from './config';
 import { initDb } from './db/initDb';
 import { seedDemoDataIfEmpty } from './db/seedData';
 import { getActiveEmailProvider, isEmailAutoDrainEnabled, sendQueuedNotificationBatch } from './services/email';
+import { getReminderScheduleConfig } from './services/settings';
 
 export async function startServer() {
   if (process.env.NODE_ENV === 'production' && !ALLOW_DEV_LOGIN && (JWT_SECRET === DEFAULT_JWT_SECRET || JWT_SECRET.length < 24)) {
@@ -20,10 +21,12 @@ export async function startServer() {
     console.log(`[UET PhDHub] Server running on http://localhost:${PORT}`);
   });
 
-  // Auto-drain email queue every 30 minutes when email provider & auto-drain are enabled
+  // Auto-drain email queue every 30 minutes only when both env & UI schedule autoDrainQueue are enabled
   const drainQueue = async () => {
     if (getActiveEmailProvider() === 'none' || !isEmailAutoDrainEnabled()) return;
     try {
+      const schedule = await getReminderScheduleConfig();
+      if (!schedule.autoDrainQueue) return;
       const res = await sendQueuedNotificationBatch({ ignoreBatchSize: false });
       if (res.sent > 0 || res.failed > 0) {
         console.log(`[UET PhDHub EmailQueue] sent=${res.sent}, failed=${res.failed}, remaining=${res.remaining_today}`);

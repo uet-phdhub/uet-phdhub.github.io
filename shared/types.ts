@@ -389,3 +389,14 @@ export interface SupervisorQuotaEvaluation {
   utilizationRatio: number;
   status: 'ok' | 'near_limit' | 'over_limit';
 }
+
+export type ReminderFrequency = 'manual' | 'weekly_monday' | 'monthly_first' | 'weekdays';
+
+export interface ReminderScheduleConfig {
+  frequency: ReminderFrequency;
+  staffDigestMode: boolean;
+  irFrequency: 'weekly' | 'monthly';
+  skipOverdueOlderThanDays: number;
+  notifyPhdAndSupervisors: boolean;
+  autoDrainQueue: boolean;
+}

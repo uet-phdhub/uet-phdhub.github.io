@@ -10,6 +10,7 @@ import { initDb } from '../server/db/initDb';
 import { seedDemoDataIfEmpty } from '../server/db/seedData';
 import { resetAllRateLimitersForTest } from '../server/middlewares/security';
 import { getEmailRedirectTo, isEmailAutoDrainEnabled } from '../server/services/email';
+import { shouldRunAutoReminderToday } from '../server/services/settings';
 import { matchesVietnameseQuery, normalizeVietnamese } from '../shared/text';
 
 let server: Server;
@@ -504,4 +505,109 @@ test('v2.5 Quick Status Update (PATCH :id/status + Undo + 409) and Bulk Status U
   const checkFirst = await reqJson(`/api/phd-students/${first.id}`, {}, admin.token);
   assert.equal(checkFirst.json.study_status, 'graduated');
   assert.equal(Number(checkFirst.json.is_completed), 1);
+});
+
+test('v2.6 Reminder Schedule (manual default, digest CTSV, opt-out) & Queue Cleanup/Delete APIs', async () => {
+  // 1. Schedule date evaluation
+  const mon = new Date('2026-12-07T00:05:00Z'); // Mon 07:05 VN
+  const tue = new Date('2026-12-08T00:05:00Z'); // Tue 07:05 VN
+  const dec1 = new Date('2026-12-01T00:05:00Z'); // 1st of month VN
+  const sun = new Date('2026-12-06T00:05:00Z'); // Sun VN
+  const base = {
+    staffDigestMode: true,
+    irFrequency: 'weekly' as const,
+    skipOverdueOlderThanDays: 365,
+    notifyPhdAndSupervisors: true,
+    autoDrainQueue: false,
+  };
+  assert.equal(shouldRunAutoReminderToday({ ...base, frequency: 'manual' }, mon).run, false);
+  assert.equal(shouldRunAutoReminderToday({ ...base, frequency: 'weekly_monday' }, mon).run, true);
+  assert.equal(shouldRunAutoReminderToday({ ...base, frequency: 'weekly_monday' }, tue).run, false);
+  assert.equal(shouldRunAutoReminderToday({ ...base, frequency: 'monthly_first' }, dec1).run, true);
+  assert.equal(shouldRunAutoReminderToday({ ...base, frequency: 'monthly_first' }, mon).run, false);
+  assert.equal(shouldRunAutoReminderToday({ ...base, frequency: 'weekdays' }, mon).run, true);
+  assert.equal(shouldRunAutoReminderToday({ ...base, frequency: 'weekdays' }, sun).run, false);
+
+  const admin = await devLogin('ctsv.admin@vnu.edu.vn');
+
+  // 2. Default schedule is manual + digest + autoDrainQueue=false
+  const cfgRes = await reqJson('/api/notifications/reminder-settings', {}, admin.token);
+  assert.equal(cfgRes.status, 200);
+  assert.equal(cfgRes.json.schedule.frequency, 'manual');
+  assert.equal(cfgRes.json.schedule.staffDigestMode, true);
+  assert.equal(cfgRes.json.schedule.autoDrainQueue, false);
+
+  // 3. Cron process-email-queue skips when frequency === 'manual'
+  const prevSecret = process.env.CRON_SECRET;
+  process.env.CRON_SECRET = 'test-cron-v26';
+  try {
+    const cronSkip = await reqJson('/api/cron/process-email-queue', {
+      method: 'POST',
+      headers: { 'X-Cron-Secret': 'test-cron-v26' },
+    });
+    assert.equal(cronSkip.status, 200);
+    assert.equal(cronSkip.json.skipped, true);
+  } finally {
+    if (prevSecret === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = prevSecret;
+  }
+
+  // 4. Update schedule to weekly_monday and confirm persistence
+  const updRes = await reqJson(
+    '/api/notifications/reminder-settings',
+    {
+      method: 'PUT',
+      body: JSON.stringify({ frequency: 'weekly_monday', skipOverdueOlderThanDays: 180 }),
+    },
+    admin.token
+  );
+  assert.equal(updRes.status, 200);
+  assert.equal(updRes.json.schedule.frequency, 'weekly_monday');
+  assert.equal(updRes.json.schedule.skipOverdueOlderThanDays, 180);
+
+  // 5. Clear all, send 3 sample notifications, test single DELETE + bulk cancel + bulk scope delete
+  await reqJson('/api/notifications/bulk-delete', { method: 'POST', body: JSON.stringify({ scope: 'all', action: 'delete' }) }, admin.token);
+  await reqJson(
+    '/api/notifications/send',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        targetGroup: 'custom',
+        emails: ['one@vnu.edu.vn', 'two@vnu.edu.vn', 'three@vnu.edu.vn'],
+        subject: 'Queue cleanup test',
+        body: 'Body',
+        delivery_mode: 'website_and_email',
+      }),
+    },
+    admin.token
+  );
+
+  const list1 = await reqJson('/api/notifications/admin?status=queued', {}, admin.token);
+  assert.equal(list1.status, 200);
+  assert.equal(list1.json.items.length, 3);
+
+  const firstId = Number(list1.json.items[0].id);
+  const secondId = Number(list1.json.items[1].id);
+  const delOne = await reqJson(`/api/notifications/${firstId}`, { method: 'DELETE' }, admin.token);
+  assert.equal(delOne.status, 200);
+  assert.equal(delOne.json.affected, 1);
+
+  const cancelSelected = await reqJson(
+    '/api/notifications/bulk-delete',
+    { method: 'POST', body: JSON.stringify({ ids: [secondId], action: 'cancel_to_web' }) },
+    admin.token
+  );
+  assert.equal(cancelSelected.status, 200);
+
+  const statsMid = await reqJson('/api/notifications/admin', {}, admin.token);
+  assert.equal(statsMid.json.stats.queued, 1);
+  assert.equal(statsMid.json.stats.websiteOnly, 1);
+
+  const delWeb = await reqJson(
+    '/api/notifications/bulk-delete',
+    { method: 'POST', body: JSON.stringify({ scope: 'website_only', action: 'delete' }) },
+    admin.token
+  );
+  assert.equal(delWeb.status, 200);
+  assert.equal(delWeb.json.affected, 1);
 });
