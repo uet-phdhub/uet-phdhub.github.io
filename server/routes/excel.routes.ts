@@ -18,6 +18,17 @@ import {
   previewScientistImport,
   previewWorkbookImport,
 } from '../services/excel';
+import {
+  computeSupervisorStats,
+  type SupervisorHoursPeriod,
+  type SupervisorScopeFilter,
+  type SupervisorStatsOptions,
+  type SupervisorTermFilter,
+} from '../../shared/supervisorStats';
+import {
+  buildSupervisorStatsFilteredWorkbook,
+  buildSupervisorStatsFullPackWorkbook,
+} from '../services/supervisorStatsExcel';
 import { getRegulationConfig } from '../services/settings';
 import type { AuthedRequest } from '../types';
 import { loadEnrichedPhdList } from './phd.routes';
@@ -229,3 +240,120 @@ excelRouter.get('/api/excel/export/scientists', authenticateToken, requireRoles(
   res.setHeader('Content-Disposition', `attachment; filename="UET_CanBo_ThanhToan_${label}_${new Date().toISOString().slice(0, 10)}.xlsx"`);
   res.send(buf);
 });
+
+function parseSupervisorStatsQuery(q: Record<string, any>): SupervisorStatsOptions {
+  const scopeRaw = String(q.scope || 'all');
+  const scope: SupervisorScopeFilter =
+    scopeRaw === 'internal' || scopeRaw === 'external' ? scopeRaw : 'all';
+
+  const termRaw = String(q.term || 'all');
+  const term: SupervisorTermFilter =
+    termRaw === 'in_term' || termRaw === 'overdue' ? termRaw : 'all';
+
+  const periodRaw = String(q.period || 'year');
+  const period: SupervisorHoursPeriod = periodRaw === 'semester' ? 'semester' : 'year';
+
+  const asOfDate =
+    typeof q.asOfDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q.asOfDate.trim())
+      ? q.asOfDate.trim()
+      : undefined;
+
+  const includeDefended = q.includeDefended === 'true' || q.includeDefended === '1';
+  const countOverdueHours = q.countOverdueHours === 'true' || q.countOverdueHours === '1';
+
+  return { scope, term, period, asOfDate, includeDefended, countOverdueHours };
+}
+
+async function loadSupervisionStatSourceRows() {
+  const res = await db.execute(
+    `SELECT ps.scientist_id,
+            s.full_name as scientist_full_name,
+            s.academic_rank,
+            s.academic_degree,
+            s.title_display,
+            s.work_unit,
+            s.is_internal,
+            ps.role,
+            p.id as phd_id,
+            p.phd_code,
+            p.full_name as phd_full_name,
+            p.cohort,
+            f.short_name as faculty_name,
+            p.admission_category,
+            p.study_status,
+            p.is_completed,
+            p.standard_deadline,
+            p.training_start_date
+     FROM phd_supervisions ps
+     JOIN scientists s ON s.id = ps.scientist_id
+     JOIN phd_students p ON p.id = ps.phd_student_id
+     LEFT JOIN faculties f ON f.id = p.faculty_id
+     WHERE ps.is_active = 1`
+  );
+  return res.rows as any[];
+}
+
+excelRouter.get(
+  '/api/reports/supervisor-stats',
+  authenticateToken,
+  requireRoles('admin', 'staff'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const opts = parseSupervisorStatsQuery(req.query as Record<string, any>);
+      const rawRows = await loadSupervisionStatSourceRows();
+      const result = computeSupervisorStats(rawRows, opts);
+      res.json(result);
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Không thể tải thống kê Cán bộ hướng dẫn.' });
+    }
+  }
+);
+
+excelRouter.get(
+  '/api/excel/export/supervisor-stats',
+  authenticateToken,
+  requireRoles('admin', 'staff'),
+  async (req: AuthedRequest, res) => {
+    try {
+      const opts = parseSupervisorStatsQuery(req.query as Record<string, any>);
+      const mode = String(req.query.mode || 'filtered');
+      const rawRows = await loadSupervisionStatSourceRows();
+      const dateTag = opts.asOfDate || new Date().toISOString().slice(0, 10);
+
+      let buf: Buffer;
+      let filename: string;
+      if (mode === 'full_pack') {
+        buf = await buildSupervisorStatsFullPackWorkbook(rawRows, {
+          period: opts.period,
+          asOfDate: opts.asOfDate,
+          includeDefended: opts.includeDefended,
+          countOverdueHours: opts.countOverdueHours,
+        });
+        filename = `UET_ThongKe_CBHD_DayDu_5Sheet_${dateTag}.xlsx`;
+      } else {
+        const result = computeSupervisorStats(rawRows, opts);
+        buf = await buildSupervisorStatsFilteredWorkbook(result);
+        const scopeTag =
+          result.options.scope === 'internal'
+            ? 'TrongUET'
+            : result.options.scope === 'external'
+              ? 'NgoaiUET'
+              : 'TatCa';
+        const termTag =
+          result.options.term === 'in_term'
+            ? 'TrongHan'
+            : result.options.term === 'overdue'
+              ? 'QuaHan'
+              : 'TatCaHan';
+        const periodTag = result.options.period === 'semester' ? 'HocKy' : 'NamHoc';
+        filename = `UET_ThongKe_CBHD_${scopeTag}_${termTag}_${periodTag}_${dateTag}.xlsx`;
+      }
+
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.send(buf);
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Không thể xuất file Excel thống kê CBHD.' });
+    }
+  }
+);

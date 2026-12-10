@@ -5,12 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after, before } from 'node:test';
 import zlib from 'node:zlib';
+import ExcelJS from 'exceljs';
 import { createApp } from '../server/app';
 import { initDb } from '../server/db/initDb';
 import { seedDemoDataIfEmpty } from '../server/db/seedData';
 import { resetAllRateLimitersForTest } from '../server/middlewares/security';
 import { getEmailRedirectTo, isEmailAutoDrainEnabled } from '../server/services/email';
 import { shouldRunAutoReminderToday } from '../server/services/settings';
+import { computeSupervisorStats } from '../shared/supervisorStats';
 import { matchesVietnameseQuery, normalizeVietnamese } from '../shared/text';
 
 let server: Server;
@@ -610,4 +612,233 @@ test('v2.6 Reminder Schedule (manual default, digest CTSV, opt-out) & Queue Clea
   );
   assert.equal(delWeb.status, 200);
   assert.equal(delWeb.json.affected, 1);
+});
+
+test('v2.7 Supervisor Stats engine math (Master/Bachelor, Year/Semester, In-Term/Overdue, Internal/External) & UET Excel Export', async () => {
+  // 1. Deterministic unit math verification against UET rates
+  const sampleRows = [
+    // Internal supervisor #1: 1 Master independent (in-term), 1 Bachelor primary (in-term), 1 Master secondary (overdue)
+    {
+      scientist_id: 101,
+      scientist_full_name: 'Nguyễn Văn A',
+      academic_rank: 'GS',
+      academic_degree: 'TS',
+      work_unit: 'Khoa CNTT, UET',
+      is_internal: 1,
+      role: 'independent' as const,
+      phd_id: 1,
+      phd_code: '24020001',
+      phd_full_name: 'NCS Thạc sĩ Độc lập',
+      cohort: 'QH-2024',
+      faculty_name: 'CNTT',
+      admission_category: 'Từ Thạc sĩ',
+      study_status: 'studying',
+      is_completed: 0,
+      standard_deadline: '2027-09-01',
+      training_start_date: '2024-09-01',
+    },
+    {
+      scientist_id: 101,
+      scientist_full_name: 'Nguyễn Văn A',
+      academic_rank: 'GS',
+      academic_degree: 'TS',
+      work_unit: 'Khoa CNTT, UET',
+      is_internal: 1,
+      role: 'primary' as const,
+      phd_id: 2,
+      phd_code: '24020002',
+      phd_full_name: 'NCS Cử nhân Chính',
+      cohort: 'QH-2024',
+      faculty_name: 'CNTT',
+      admission_category: 'Từ cử nhân',
+      study_status: 'studying',
+      is_completed: 0,
+      standard_deadline: '2028-09-01',
+      training_start_date: '2024-09-01',
+    },
+    {
+      scientist_id: 101,
+      scientist_full_name: 'Nguyễn Văn A',
+      academic_rank: 'GS',
+      academic_degree: 'TS',
+      work_unit: 'Khoa CNTT, UET',
+      is_internal: 1,
+      role: 'secondary' as const,
+      phd_id: 3,
+      phd_code: '20020003',
+      phd_full_name: 'NCS Quá hạn',
+      cohort: 'QH-2020',
+      faculty_name: 'CNTT',
+      admission_category: 'Từ Thạc sĩ',
+      study_status: 'extended',
+      is_completed: 0,
+      standard_deadline: '2023-09-01',
+      training_start_date: '2020-09-01',
+    },
+    // External supervisor #2: 1 Bachelor secondary (in-term) + 1 Master primary (defended)
+    {
+      scientist_id: 202,
+      scientist_full_name: 'Trần Thị B',
+      academic_rank: 'PGS',
+      academic_degree: 'TS',
+      work_unit: 'Viện Hàn lâm KHCNVN',
+      is_internal: 0,
+      role: 'secondary' as const,
+      phd_id: 2,
+      phd_code: '24020002',
+      phd_full_name: 'NCS Cử nhân Chính',
+      cohort: 'QH-2024',
+      faculty_name: 'CNTT',
+      admission_category: 'Từ cử nhân',
+      study_status: 'studying',
+      is_completed: 0,
+      standard_deadline: '2028-09-01',
+      training_start_date: '2024-09-01',
+    },
+    {
+      scientist_id: 202,
+      scientist_full_name: 'Trần Thị B',
+      academic_rank: 'PGS',
+      academic_degree: 'TS',
+      work_unit: 'Viện Hàn lâm KHCNVN',
+      is_internal: 0,
+      role: 'primary' as const,
+      phd_id: 4,
+      phd_code: '23020004',
+      phd_full_name: 'NCS Đã bảo vệ',
+      cohort: 'QH-2023',
+      faculty_name: 'CNTT',
+      admission_category: 'Từ Thạc sĩ',
+      study_status: 'defended',
+      is_completed: 0,
+      standard_deadline: '2026-12-31',
+      training_start_date: '2023-12-31',
+    },
+  ];
+
+  // Year mode, default (overdue = 0h, defended excluded)
+  const yearDefault = computeSupervisorStats(sampleRows, {
+    scope: 'all',
+    term: 'all',
+    period: 'year',
+    asOfDate: '2026-06-01',
+    includeDefended: false,
+    countOverdueHours: false,
+  });
+  assert.equal(yearDefault.rows.length, 2);
+  const supA = yearDefault.rows.find((r) => r.scientistId === 101)!;
+  assert.equal(supA.independentCount, 1);
+  assert.equal(supA.primaryCount, 1);
+  assert.equal(supA.secondaryCount, 1);
+  assert.equal(supA.totalPhdCount, 3);
+  assert.equal(supA.masterCount, 2);
+  assert.equal(supA.bachelorCount, 1);
+  assert.equal(supA.inTermCount, 2);
+  assert.equal(supA.overdueCount, 1);
+  assert.equal(supA.hoursIndependentMaster, 60);
+  assert.equal(supA.hoursPrimaryBachelor, 33.33);
+  assert.equal(supA.hoursSecondaryMaster, 0, 'Overdue PhD must yield 0h by default');
+  assert.equal(supA.totalHours, 93.33);
+
+  const supB = yearDefault.rows.find((r) => r.scientistId === 202)!;
+  assert.equal(supB.totalPhdCount, 1, 'Defended PhD excluded by default');
+  assert.equal(supB.hoursSecondaryBachelor, 16.67);
+  assert.equal(supB.totalHours, 16.67);
+
+  // Semester mode + countOverdueHours=true + includeDefended=true
+  const semFull = computeSupervisorStats(sampleRows, {
+    scope: 'all',
+    term: 'all',
+    period: 'semester',
+    asOfDate: '2026-06-01',
+    includeDefended: true,
+    countOverdueHours: true,
+  });
+  const supASem = semFull.rows.find((r) => r.scientistId === 101)!;
+  assert.equal(supASem.hoursIndependentMaster, 30);
+  assert.equal(supASem.hoursPrimaryBachelor, 16.67);
+  assert.equal(supASem.hoursSecondaryMaster, 10);
+  assert.equal(supASem.totalHours, 56.67);
+
+  const supBSem = semFull.rows.find((r) => r.scientistId === 202)!;
+  assert.equal(supBSem.totalPhdCount, 2, 'Defended PhD included when includeDefended=true');
+  assert.equal(supBSem.hoursPrimaryMaster, 20);
+  assert.equal(supBSem.hoursSecondaryBachelor, 8.33);
+  assert.equal(supBSem.totalHours, 28.33);
+
+  // Scope + term filters
+  const extOverdue = computeSupervisorStats(sampleRows, {
+    scope: 'external',
+    term: 'overdue',
+    period: 'year',
+    asOfDate: '2026-06-01',
+  });
+  assert.equal(extOverdue.rows.length, 0);
+
+  const intInTerm = computeSupervisorStats(sampleRows, {
+    scope: 'internal',
+    term: 'in_term',
+    period: 'year',
+    asOfDate: '2026-06-01',
+  });
+  assert.equal(intInTerm.rows.length, 1);
+  assert.equal(intInTerm.rows[0].totalPhdCount, 2);
+
+  // 2. API authorization & JSON response
+  const admin = await devLogin('ctsv.admin@vnu.edu.vn');
+  const phdUser = await devLogin('anhnd.ncs@vnu.edu.vn');
+
+  const forbiddenStats = await reqJson('/api/reports/supervisor-stats', {}, phdUser.token);
+  assert.equal(forbiddenStats.status, 403);
+
+  const apiStats = await reqJson('/api/reports/supervisor-stats?scope=all&term=all&period=year', {}, admin.token);
+  assert.equal(apiStats.status, 200);
+  assert.ok(Array.isArray(apiStats.json.rows));
+  assert.ok(typeof apiStats.json.totals.totalHours === 'number');
+
+  // 3. Filtered Excel export (.xlsx validation via ExcelJS)
+  const filteredRes = await reqJson(
+    '/api/excel/export/supervisor-stats?mode=filtered&scope=internal&term=in_term&period=year&asOfDate=2026-06-01',
+    {},
+    admin.token
+  );
+  assert.equal(filteredRes.status, 200);
+  assert.ok(
+    (filteredRes.headers.get('content-type') || '').includes('spreadsheetml.sheet'),
+    'Expected xlsx content-type'
+  );
+  const wbFiltered = new ExcelJS.Workbook();
+  await wbFiltered.xlsx.load(filteredRes.buf);
+  assert.deepEqual(
+    wbFiltered.worksheets.map((s) => s.name),
+    ['CBHD Trong UET', 'Chi tiết đối soát']
+  );
+  const ws0 = wbFiltered.worksheets[0];
+  assert.equal(ws0.getCell('A2').value, 'TRƯỜNG ĐẠI HỌC CÔNG NGHỆ');
+  assert.equal(ws0.getCell('A7').value, 'STT');
+  assert.equal(ws0.getCell('J7').value, 'Giờ chuẩn CBHD độc lập');
+  assert.equal(ws0.getCell('J8').value, 'Từ cử nhân');
+  assert.equal(ws0.getCell('K8').value, 'Từ Thạc sĩ');
+  assert.equal(ws0.getCell('P7').value, 'Tổng giờ chuẩn quy đổi');
+  assert.equal(ws0.getCell('A7').font?.name, 'Times New Roman');
+
+  // 4. Full Pack 5-sheet Excel export
+  const fullPackRes = await reqJson(
+    '/api/excel/export/supervisor-stats?mode=full_pack&period=semester&asOfDate=2026-06-01',
+    {},
+    admin.token
+  );
+  assert.equal(fullPackRes.status, 200);
+  const wbFull = new ExcelJS.Workbook();
+  await wbFull.xlsx.load(fullPackRes.buf);
+  assert.deepEqual(
+    wbFull.worksheets.map((s) => s.name),
+    [
+      'Trong UET - Trong hạn',
+      'Trong UET - Quá hạn',
+      'Ngoài UET - Trong hạn',
+      'Ngoài UET - Quá hạn',
+      'Chi tiết đối soát',
+    ]
+  );
 });

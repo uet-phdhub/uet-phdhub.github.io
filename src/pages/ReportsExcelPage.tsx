@@ -3,12 +3,19 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { AuthUser } from '../../shared/types';
+import { SupervisorStatsPanel } from '../components/SupervisorStatsPanel';
 import { apiFetch, downloadBlob } from '../shared/api';
 import { Button, PageTop, Panel, SegmentedControl, StatusDot, Tag, UnderlineTabs } from '../shared/ui';
 
-type ReportsTab = 'export' | 'import';
+type ReportsTab = 'supervisor_stats' | 'export' | 'import';
 
 const REPORT_EXPORTS = [
+  {
+    title: 'Thống kê CBHD & Giờ chuẩn quy đổi — Bộ đầy đủ 5 sheet chuẩn hành chính UET (Trong/Ngoài UET × Trong/Quá hạn)',
+    path: '/api/excel/export/supervisor-stats?mode=full_pack&period=year',
+    filename: 'UET_ThongKe_CBHD_DayDu_5Sheet.xlsx',
+    confidential: false,
+  },
   {
     title: 'Sổ tổng theo dõi NCS (Tương thích "DL gốc đang dùng" — Ẩn mật)',
     path: '/api/excel/export/phd-students',
@@ -49,8 +56,12 @@ const REPORT_EXPORTS = [
 
 export function ReportsExcelPage({ user: _user }: { user: AuthUser }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab: ReportsTab = searchParams.get('tab') === 'import' ? 'import' : 'export';
-  const [tab, setTab] = useState<ReportsTab>(initialTab);
+  const resolveTab = (raw: string | null): ReportsTab => {
+    if (raw === 'import') return 'import';
+    if (raw === 'export') return 'export';
+    return 'supervisor_stats';
+  };
+  const [tab, setTab] = useState<ReportsTab>(() => resolveTab(searchParams.get('tab')));
 
   // Excel import state
   const [mode, setMode] = useState<'workbook' | 'phd_students' | 'scientists'>('workbook');
@@ -60,13 +71,11 @@ export function ReportsExcelPage({ user: _user }: { user: AuthUser }) {
 
   const handleTabChange = (next: ReportsTab) => {
     setTab(next);
-    setSearchParams(next === 'export' ? {} : { tab: next }, { replace: true });
+    setSearchParams(next === 'supervisor_stats' ? {} : { tab: next }, { replace: true });
   };
 
   useEffect(() => {
-    const qTab = searchParams.get('tab');
-    if (qTab === 'import') setTab('import');
-    else if (qTab === 'export') setTab('export');
+    setTab(resolveTab(searchParams.get('tab')));
   }, [searchParams]);
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -142,10 +151,13 @@ export function ReportsExcelPage({ user: _user }: { user: AuthUser }) {
         value={tab}
         onChange={handleTabChange}
         items={[
+          { value: 'supervisor_stats', label: 'Thống kê CBHD & Giờ chuẩn' },
           { value: 'export', label: 'Xuất báo cáo (.xlsx)', count: REPORT_EXPORTS.length },
           { value: 'import', label: 'Nhập liệu Excel' },
         ]}
       />
+
+      {tab === 'supervisor_stats' && <SupervisorStatsPanel />}
 
       {tab === 'export' && (
         <Panel className="overflow-hidden">
